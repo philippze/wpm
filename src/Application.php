@@ -14,11 +14,11 @@ final class Application extends BaseApplication
 {
     public const VERSION = '0.1.0';
 
-    public function __construct()
+    public function __construct(?string $projectDir = null)
     {
         parent::__construct('WordPress Package Manager', self::VERSION);
 
-        $this->addCommand(new InitCommand());
+        $this->addCommand(new InitCommand($projectDir ?? (getcwd() ?: '.')));
         $this->addCommand(new InstallCommand());
         $this->addCommand(new UninstallCommand());
         $this->addCommand(new UpdateCommand());

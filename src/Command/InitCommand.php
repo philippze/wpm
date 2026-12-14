@@ -5,26 +5,96 @@ declare(strict_types=1);
 namespace Wpm\Command;
 
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Input\InputInterface;
+use Symfony\Component\Console\Input\InputOption;
+use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Output\OutputInterface;
+use Symfony\Component\Console\Question\Question;
+use Symfony\Component\Console\Helper\QuestionHelper;
+use Wpm\Environment\WordPressDetector;
+use Wpm\Manifest\Manifest;
+use Wpm\Manifest\ManifestFile;
 
+#[AsCommand(name: 'init', description: 'Initialize a wpm project.')]
 final class InitCommand extends Command
 {
-    protected static $defaultName = 'init';
+    private readonly ManifestFile $manifestFile;
 
-    protected static $defaultDescription = 'Initialize a wpm project.';
+    private readonly WordPressDetector $wordpressDetector;
+
+    public function __construct(string $projectDir)
+    {
+        parent::__construct();
+
+        $this->manifestFile = new ManifestFile($projectDir);
+        $this->wordpressDetector = new WordPressDetector($projectDir);
+    }
 
     protected function configure(): void
     {
         $this
-            ->setName('init')
+            ->addOption('yes', 'y', InputOption::VALUE_NONE, 'Use the suggested core version constraint without asking.')
             ->setHelp('Creates a wpackage.json manifest in the current directory.');
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        $output->writeln('The init command is not yet implemented.');
+        if ($this->manifestFile->exists()) {
+            $output->writeln('<error>wpackage.json already exists.</error>');
 
-        return Command::FAILURE;
+            return Command::FAILURE;
+        }
+
+        $defaultConstraint = $this->wordpressDetector->suggestConstraint();
+
+        if ($input->getOption('yes') || !$input->isInteractive()) {
+            $constraint = $this->validateConstraint($defaultConstraint);
+        } else {
+            $detectedVersion = $this->wordpressDetector->detectVersion();
+            if ($detectedVersion !== null) {
+                $output->writeln(sprintf('Detected WordPress %s in web/.', OutputFormatter::escape($detectedVersion)));
+            }
+
+            $output->writeln('Use a Composer version constraint, e.g. ^6.9, ~6.9.0 or * for any version.');
+
+            $question = new Question(
+                sprintf('WordPress core version constraint [<comment>%s</comment>]: ', OutputFormatter::escape($defaultConstraint)),
+                $defaultConstraint
+            );
+            $question->setValidator(fn (mixed $answer): string => $this->validateConstraint($answer, $defaultConstraint));
+
+            /** @var QuestionHelper $helper */
+            $helper = $this->getHelper('question');
+            $constraint = $helper->ask($input, $output, $question);
+        }
+
+        try {
+            $this->manifestFile->write(new Manifest($constraint, [], []));
+        } catch (\RuntimeException $exception) {
+            $output->writeln('<error>' . $exception->getMessage() . '</error>');
+
+            return Command::FAILURE;
+        }
+
+        $output->writeln(sprintf('Wrote %s', $this->manifestFile->getPath()));
+
+        return Command::SUCCESS;
+    }
+
+    private function validateConstraint(mixed $constraint, ?string $defaultConstraint = null): string
+    {
+        $constraint = trim((string) $constraint);
+        if ($constraint === '') {
+            $constraint = $defaultConstraint ?? $this->wordpressDetector->suggestConstraint();
+        }
+
+        try {
+            (new \Composer\Semver\VersionParser())->parseConstraints($constraint);
+        } catch (\Throwable $exception) {
+            throw new \RuntimeException(sprintf('"%s" is not a valid version constraint.', $constraint), 0, $exception);
+        }
+
+        return $constraint;
     }
 }

@@ -49,11 +49,11 @@ final class ApplicationTest extends TestCase
         self::assertStringContainsString(Application::VERSION, $tester->getDisplay());
     }
 
-    public function testUnimplementedCommandReturnsFailureAndExplainsWhy(): void
+    public function testInstallCommandReturnsFailureAndExplainsWhy(): void
     {
         $tester = $this->createApplicationTester();
 
-        $status = $tester->run(['command' => 'init'], ['decorated' => false]);
+        $status = $tester->run(['command' => 'install'], ['decorated' => false]);
 
         self::assertSame(Command::FAILURE, $status);
         self::assertStringContainsString('not yet implemented', $tester->getDisplay());

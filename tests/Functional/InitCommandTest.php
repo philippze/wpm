@@ -1,0 +1,129 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Wpm\Tests\Functional;
+
+use PHPUnit\Framework\TestCase;
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Tester\ApplicationTester;
+use Wpm\Application;
+
+final class InitCommandTest extends TestCase
+{
+    private string $projectDir;
+
+    protected function setUp(): void
+    {
+        $this->projectDir = sys_get_temp_dir() . '/wpm-init-' . bin2hex(random_bytes(8));
+        mkdir($this->projectDir);
+    }
+
+    protected function tearDown(): void
+    {
+        if (is_file($this->projectDir . '/wpackage.json')) {
+            unlink($this->projectDir . '/wpackage.json');
+        }
+
+        if (is_file($this->projectDir . '/web/wp-includes/version.php')) {
+            unlink($this->projectDir . '/web/wp-includes/version.php');
+            rmdir($this->projectDir . '/web/wp-includes');
+            rmdir($this->projectDir . '/web');
+        }
+
+        rmdir($this->projectDir);
+    }
+
+    public function testCreatesManifestWithWildcardDefaultWithoutWordPress(): void
+    {
+        $tester = $this->createApplicationTester();
+
+        $status = $tester->run(['command' => 'init', '-y' => true], ['decorated' => false]);
+
+        self::assertSame(Command::SUCCESS, $status);
+        self::assertSame(
+            "{\n    \"core\": \"*\",\n    \"plugins\": {},\n    \"themes\": {}\n}\n",
+            file_get_contents($this->projectDir . '/wpackage.json')
+        );
+        self::assertStringContainsString('Wrote ', $tester->getDisplay());
+    }
+
+    public function testUsesExistingWordPressVersionAsPromptDefault(): void
+    {
+        mkdir($this->projectDir . '/web/wp-includes', 0777, true);
+        file_put_contents(
+            $this->projectDir . '/web/wp-includes/version.php',
+            "<?php\n\$wp_version = '6.9.1';\n"
+        );
+        $tester = $this->createApplicationTester();
+        $tester->setInputs(['']);
+
+        $status = $tester->run(['command' => 'init'], ['decorated' => false]);
+
+        self::assertSame(Command::SUCCESS, $status);
+        self::assertStringContainsString('^6.9', file_get_contents($this->projectDir . '/wpackage.json'));
+        self::assertStringContainsString('Detected WordPress 6.9.1 in web/.', $tester->getDisplay());
+        self::assertStringContainsString('WordPress core version constraint [^6.9]: ', $tester->getDisplay());
+    }
+
+    public function testPromptShowsHintAndWildcardDefault(): void
+    {
+        $tester = $this->createApplicationTester();
+        $tester->setInputs(['']);
+
+        $status = $tester->run(['command' => 'init'], ['decorated' => false]);
+
+        self::assertSame(Command::SUCCESS, $status);
+        self::assertStringContainsString(
+            "Use a Composer version constraint, e.g. ^6.9, ~6.9.0 or * for any version.\nWordPress core version constraint [*]: ",
+            $tester->getDisplay()
+        );
+        self::assertStringNotContainsString('Detected WordPress', $tester->getDisplay());
+        self::assertStringContainsString('"core": "*"', file_get_contents($this->projectDir . '/wpackage.json'));
+    }
+
+    public function testAcceptsCustomConstraintAndRetriesInvalidInput(): void
+    {
+        $tester = $this->createApplicationTester();
+        $tester->setInputs(['not a constraint', '^6.7']);
+
+        $status = $tester->run(['command' => 'init'], ['decorated' => false]);
+
+        self::assertSame(Command::SUCCESS, $status);
+        self::assertStringContainsString('"core": "^6.7"', file_get_contents($this->projectDir . '/wpackage.json'));
+        self::assertStringContainsString('not a valid version constraint', $tester->getDisplay());
+    }
+
+    public function testDoesNotOverwriteExistingManifest(): void
+    {
+        file_put_contents($this->projectDir . '/wpackage.json', 'keep me');
+        $tester = $this->createApplicationTester();
+
+        $status = $tester->run(['command' => 'init', '--yes' => true], ['decorated' => false]);
+
+        self::assertSame(Command::FAILURE, $status);
+        self::assertSame('keep me', file_get_contents($this->projectDir . '/wpackage.json'));
+        self::assertStringContainsString('already exists', $tester->getDisplay());
+    }
+
+    public function testNoInteractionUsesValidDefault(): void
+    {
+        $tester = $this->createApplicationTester();
+
+        $status = $tester->run(
+            ['command' => 'init', '--no-interaction' => true],
+            ['decorated' => false]
+        );
+
+        self::assertSame(Command::SUCCESS, $status);
+        self::assertStringContainsString('"core": "*"', file_get_contents($this->projectDir . '/wpackage.json'));
+    }
+
+    private function createApplicationTester(): ApplicationTester
+    {
+        $application = new Application($this->projectDir);
+        $application->setAutoExit(false);
+
+        return new ApplicationTester($application);
+    }
+}
