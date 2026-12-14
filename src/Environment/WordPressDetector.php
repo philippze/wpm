@@ -10,10 +10,10 @@ final class WordPressDetector
     {
     }
 
-    public function detectVersion(): ?string
+    public function detectVersion(?string $wordpressDir = null): ?string
     {
-        $versionFile = rtrim($this->projectDir, DIRECTORY_SEPARATOR)
-            . DIRECTORY_SEPARATOR . 'web'
+        $wordpressDir ??= rtrim($this->projectDir, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'web';
+        $versionFile = rtrim($wordpressDir, DIRECTORY_SEPARATOR)
             . DIRECTORY_SEPARATOR . 'wp-includes'
             . DIRECTORY_SEPARATOR . 'version.php';
         $contents = @file_get_contents($versionFile);

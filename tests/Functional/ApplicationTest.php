@@ -37,6 +37,7 @@ final class ApplicationTest extends TestCase
         self::assertStringContainsString('Usage:', $tester->getDisplay());
         self::assertStringContainsString('Installs packages from the wpackage.json manifest', $tester->getDisplay());
         self::assertStringContainsString('web/', $tester->getDisplay());
+        self::assertStringContainsString('wpm install core [<constraint>]', $tester->getDisplay());
     }
 
     public function testVersionOptionShowsApplicationVersion(): void

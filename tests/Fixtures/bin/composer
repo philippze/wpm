@@ -1,0 +1,74 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+$projectDir = getcwd() ?: '.';
+$arguments = array_slice($argv, 1);
+$logPath = getenv('WPM_FAKE_COMPOSER_LOG');
+
+if ($logPath !== false) {
+    file_put_contents($logPath, json_encode($arguments, JSON_THROW_ON_ERROR) . "\n", FILE_APPEND);
+}
+
+if (getenv('WPM_FAKE_COMPOSER_FAIL') === '1') {
+    fwrite(STDERR, "Simulated Composer failure.\n");
+    exit(23);
+}
+
+$composerJsonPath = $projectDir . '/composer.json';
+$composerJson = is_file($composerJsonPath)
+    ? json_decode((string) file_get_contents($composerJsonPath), true, 512, JSON_THROW_ON_ERROR)
+    : [];
+$composerJson['require'] ??= [];
+$packageName = 'roots/wordpress-no-content';
+
+if (($arguments[0] ?? null) === 'require') {
+    $packageSpec = null;
+    foreach (array_slice($arguments, 1) as $argument) {
+        if (!str_starts_with($argument, '-')) {
+            $packageSpec = $argument;
+            break;
+        }
+    }
+
+    if ($packageSpec === null || !str_contains($packageSpec, ':')) {
+        fwrite(STDERR, "Missing package constraint.\n");
+        exit(2);
+    }
+
+    [$packageName, $constraint] = explode(':', $packageSpec, 2);
+    $composerJson['require'][$packageName] = $constraint;
+    file_put_contents(
+        $composerJsonPath,
+        json_encode($composerJson, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n"
+    );
+} elseif (($arguments[0] ?? null) !== 'install') {
+    fwrite(STDERR, "Unsupported fake Composer command.\n");
+    exit(2);
+}
+
+$vendorDir = $composerJson['config']['vendor-dir'] ?? 'vendor';
+if (!str_starts_with($vendorDir, '/')) {
+    $vendorDir = $projectDir . '/' . $vendorDir;
+}
+
+$packageDir = rtrim($vendorDir, '/') . '/roots/wordpress-no-content';
+if (is_dir($packageDir)) {
+    $iterator = new RecursiveIteratorIterator(
+        new RecursiveDirectoryIterator($packageDir, FilesystemIterator::SKIP_DOTS),
+        RecursiveIteratorIterator::CHILD_FIRST
+    );
+    foreach ($iterator as $item) {
+        $item->isDir() ? rmdir($item->getPathname()) : unlink($item->getPathname());
+    }
+    rmdir($packageDir);
+}
+
+mkdir($packageDir . '/wp-admin', 0777, true);
+mkdir($packageDir . '/wp-includes', 0777, true);
+file_put_contents($packageDir . '/wp-admin/admin.php', "<?php\n");
+file_put_contents($packageDir . '/wp-includes/version.php', "<?php\n\$wp_version = '" . (getenv('WPM_FAKE_WP_VERSION') ?: '6.9.1') . "';\n");
+file_put_contents($packageDir . '/wp-includes/new-file.php', "<?php\n");
+file_put_contents($packageDir . '/index.php', "<?php // Fake WordPress core\n");
+file_put_contents($packageDir . '/wp-load.php', "<?php\n");

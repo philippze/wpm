@@ -1,0 +1,69 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Wpm\Lock;
+
+final class LockFile
+{
+    private const FILENAME = 'wpackage-lock.json';
+
+    public function __construct(private readonly string $projectDir)
+    {
+    }
+
+    public function getPath(): string
+    {
+        return rtrim($this->projectDir, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . self::FILENAME;
+    }
+
+    public function read(): array
+    {
+        $path = $this->getPath();
+        if (!is_file($path)) {
+            return ['core' => null, 'plugins' => [], 'themes' => []];
+        }
+
+        $contents = @file_get_contents($path);
+        if ($contents === false) {
+            throw new \RuntimeException(sprintf('Could not read %s.', $path));
+        }
+
+        try {
+            $lock = json_decode($contents, true, 512, JSON_THROW_ON_ERROR);
+        } catch (\JsonException $exception) {
+            throw new \RuntimeException(sprintf('Invalid %s: %s', self::FILENAME, $exception->getMessage()), 0, $exception);
+        }
+
+        if (!is_array($lock)) {
+            throw new \RuntimeException(sprintf('Invalid %s: expected a JSON object.', self::FILENAME));
+        }
+
+        $lock['core'] ??= null;
+        $lock['plugins'] ??= [];
+        $lock['themes'] ??= [];
+
+        return $lock;
+    }
+
+    public function write(array $lock): void
+    {
+        $lock['core'] ??= null;
+        $lock['plugins'] ??= [];
+        $lock['themes'] ??= [];
+        $lock['plugins'] = $lock['plugins'] === [] ? (object) [] : $lock['plugins'];
+        $lock['themes'] = $lock['themes'] === [] ? (object) [] : $lock['themes'];
+
+        $contents = json_encode($lock, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
+        if (file_put_contents($this->getPath(), $contents, LOCK_EX) !== strlen($contents)) {
+            throw new \RuntimeException(sprintf('Could not write %s.', $this->getPath()));
+        }
+    }
+
+    public function updateCore(string $package, string $version): void
+    {
+        $lock = $this->read();
+        $lock['core'] = ['package' => $package, 'version' => $version];
+        $this->write($lock);
+    }
+}

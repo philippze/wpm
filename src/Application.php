@@ -19,7 +19,7 @@ final class Application extends BaseApplication
         parent::__construct('WordPress Package Manager', self::VERSION);
 
         $this->addCommand(new InitCommand($projectDir ?? (getcwd() ?: '.')));
-        $this->addCommand(new InstallCommand());
+        $this->addCommand(new InstallCommand($projectDir ?? (getcwd() ?: '.')));
         $this->addCommand(new UninstallCommand());
         $this->addCommand(new UpdateCommand());
     }
