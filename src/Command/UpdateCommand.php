@@ -31,9 +31,24 @@ final class UpdateCommand extends Command
             ->addArgument('type', InputArgument::OPTIONAL, 'Package type: core, plugin, or theme.')
             ->addArgument('names', InputArgument::IS_ARRAY, 'Package name(s) to update.')
             ->addOption('force', 'f', InputOption::VALUE_NONE, 'Overwrite existing package files without prompting.')
-            ->setHelp(
-                'Updates packages within the version constraints in wpackage.json. '
-                . 'With no package type, updates managed core, plugins, and themes. WordPress files are under web/.'
+            ->setHelp(<<<'HELP'
+                Updates wpm-managed WordPress core, plugins, and themes within the constraints in wpackage.json. The manifest is not changed; resolved versions and package checksums are recorded in wpackage-lock.json.
+
+                Usage:
+                  wpm update
+                  wpm update core
+                  wpm update plugin <name> [<name>...]
+                  wpm update theme <name> [<name>...]
+
+                With no package type, all managed packages are updated. Local changes to package files require confirmation before they are overwritten; use --force to skip the confirmation.
+                WordPress files are under web/. A core update may require a separate WordPress database update.
+
+                Examples:
+                  wpm update
+                  wpm update core
+                  wpm update plugin akismet
+                  wpm update theme twentytwentyfive
+                HELP
             );
     }
 

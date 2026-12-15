@@ -30,10 +30,25 @@ final class InstallCommand extends Command
             ->addArgument('type', InputArgument::OPTIONAL, 'Package type: core, plugin, or theme.')
             ->addArgument('names', InputArgument::IS_ARRAY, 'Package name(s), optionally followed by @version.')
             ->addOption('force', 'f', InputOption::VALUE_NONE, 'Overwrite existing package files without prompting.')
-            ->setHelp(
-                'Installs packages from the wpackage.json manifest, or adds the specified packages. '
-                . 'Use `wpm install core [<constraint>]` for WordPress core, or `wpm install plugin|theme <name>[@<constraint>] [<name>…]`. '
-                . 'Package files are synchronized into web/wp-content/; local changes require confirmation unless --force is used.'
+            ->setHelp(<<<'HELP'
+                Installs WordPress core, plugins, and themes using Composer. Package files are copied into the classic WordPress tree under web/.
+
+                Usage:
+                  wpm install core [<constraint>]
+                  wpm install plugin <name>[@<constraint>] [<name>...]
+                  wpm install theme <name>[@<constraint>] [<name>...]
+
+                If no constraint is supplied for a plugin or theme, * is used. Constraints are recorded in wpackage.json; resolved versions are recorded in wpackage-lock.json.
+                Existing managed files are checked for local changes before they are overwritten. Use --force to skip the confirmation.
+                Installing all packages with a bare `wpm install` is not yet implemented.
+
+                Examples:
+                  wpm install core
+                  wpm install core ^6.9
+                  wpm install plugin akismet
+                  wpm install plugin akismet@^5.3
+                  wpm install theme twentytwentyfive
+                HELP
             );
     }
 

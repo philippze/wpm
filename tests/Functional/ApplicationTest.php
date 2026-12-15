@@ -24,6 +24,30 @@ final class ApplicationTest extends TestCase
         self::assertStringContainsString('update', $tester->getDisplay());
     }
 
+    public function testHelpWithoutCommandShowsProjectOverview(): void
+    {
+        $tester = $this->createApplicationTester();
+
+        $status = $tester->run(['command' => 'help'], ['decorated' => false]);
+
+        self::assertSame(Command::SUCCESS, $status);
+        self::assertStringContainsString('WordPress Package Manager', $tester->getDisplay());
+        self::assertStringContainsString('install plugin|theme <name>[@<constraint>]', $tester->getDisplay());
+        self::assertStringContainsString('wpackage-lock.json', $tester->getDisplay());
+        self::assertStringContainsString('does not activate plugins or themes', $tester->getDisplay());
+    }
+
+    public function testRunningWithoutCommandShowsProjectOverview(): void
+    {
+        $tester = $this->createApplicationTester();
+
+        $status = $tester->run([], ['decorated' => false]);
+
+        self::assertSame(Command::SUCCESS, $status);
+        self::assertStringContainsString('WordPress Package Manager', $tester->getDisplay());
+        self::assertStringContainsString('Available commands:', $tester->getDisplay());
+    }
+
     public function testHelpShowsInstallUsageAndEnglishDescription(): void
     {
         $tester = $this->createApplicationTester();
@@ -35,9 +59,21 @@ final class ApplicationTest extends TestCase
 
         self::assertSame(Command::SUCCESS, $status);
         self::assertStringContainsString('Usage:', $tester->getDisplay());
-        self::assertStringContainsString('Installs packages from the wpackage.json manifest', $tester->getDisplay());
+        self::assertStringContainsString('Installs WordPress core, plugins, and themes using Composer.', $tester->getDisplay());
         self::assertStringContainsString('web/', $tester->getDisplay());
         self::assertStringContainsString('wpm install core [<constraint>]', $tester->getDisplay());
+        self::assertStringContainsString('Examples:', $tester->getDisplay());
+        self::assertStringContainsString('wpm install plugin akismet@^5.3', $tester->getDisplay());
+    }
+
+    public function testCommandListIncludesUninstallDescription(): void
+    {
+        $tester = $this->createApplicationTester();
+
+        $status = $tester->run(['command' => 'list'], ['decorated' => false]);
+
+        self::assertSame(Command::SUCCESS, $status);
+        self::assertStringContainsString('Remove wpm-managed plugins or themes (not yet implemented).', $tester->getDisplay());
     }
 
     public function testVersionOptionShowsApplicationVersion(): void

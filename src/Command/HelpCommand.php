@@ -1,0 +1,76 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Wpm\Command;
+
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Command\HelpCommand as SymfonyHelpCommand;
+use Symfony\Component\Console\Input\InputInterface;
+use Symfony\Component\Console\Output\OutputInterface;
+
+final class HelpCommand extends SymfonyHelpCommand
+{
+    private bool $hasExplicitCommand = false;
+
+    public function setCommand(Command $command): void
+    {
+        $this->hasExplicitCommand = true;
+        parent::setCommand($command);
+    }
+
+    protected function execute(InputInterface $input, OutputInterface $output): int
+    {
+        if (
+            !$this->hasExplicitCommand
+            && $input->getArgument('command_name') === 'help'
+            && $input->getOption('format') === 'txt'
+        ) {
+            $output->writeln(<<<'HELP'
+                <info>WordPress Package Manager</info>
+
+                Manage WordPress core, plugins, and themes from Composer packages while keeping the classic WordPress file tree in web/.
+                wpm manages files only: it does not activate plugins or themes and does not change the WordPress database.
+
+                <comment>Usage:</comment>
+                  wpm <command> [arguments] [options]
+
+                <comment>Available commands:</comment>
+                  init                                      Create a wpackage.json manifest.
+                  install core [<constraint>]              Install or adopt WordPress core.
+                  install plugin|theme <name>[@<constraint>] [<name>...]
+                                                            Install one or more plugins or themes.
+                  uninstall plugin|theme <name> [<name>...] Remove packages (not yet implemented).
+                  update [core|plugin|theme [<name>...]]    Update managed packages within manifest constraints.
+                  help [<command>]                         Show this overview or detailed command help.
+
+                <comment>Project files:</comment>
+                  wpackage.json       Declared package constraints.
+                  wpackage-lock.json  Resolved package versions and managed-file checksums.
+                  composer.json       Composer project requirements.
+                  vendor/             Composer-installed package sources.
+                  web/                Classic WordPress file tree.
+
+                <comment>Examples:</comment>
+                  wpm init
+                  wpm install core
+                  wpm install plugin akismet@^5.3
+                  wpm install theme twentytwentyfive
+                  wpm update
+                  wpm update plugin akismet
+                  wpm help install
+
+                Run <info>wpm help <command></info> for command-specific usage and options.
+                HELP
+            );
+
+            return Command::SUCCESS;
+        }
+
+        try {
+            return parent::execute($input, $output);
+        } finally {
+            $this->hasExplicitCommand = false;
+        }
+    }
+}

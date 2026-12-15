@@ -35,7 +35,17 @@ final class InitCommand extends Command
     {
         $this
             ->addOption('yes', 'y', InputOption::VALUE_NONE, 'Use the suggested core version constraint without asking.')
-            ->setHelp('Creates a wpackage.json manifest in the current directory.');
+            ->setHelp(<<<'HELP'
+                Creates a wpackage.json manifest in the project root. This command does not install WordPress or any packages.
+
+                If WordPress is already present in web/, its version is used to suggest a Composer constraint. Otherwise, the default is *.
+                Use --yes to accept the suggested constraint without an interactive prompt.
+
+                Examples:
+                  wpm init
+                  wpm init --yes
+                HELP
+            );
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
