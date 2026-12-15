@@ -89,6 +89,71 @@ final class CoreInstaller
         $output->writeln('If wp-admin/ or wp-includes/ are already tracked by Git, remove them from the index with `git rm -r --cached web/wp-admin web/wp-includes`.');
     }
 
+    public function update(OutputInterface $output): void
+    {
+        if (!$this->manifestFile->exists()) {
+            throw new \RuntimeException('wpackage.json does not exist. Run wpm init first.');
+        }
+
+        $manifest = $this->manifestFile->read();
+        $this->validateConstraint($manifest->core);
+
+        $lock = $this->lockFile->read();
+        $lockEntry = $lock['core'] ?? null;
+        if (!is_array($lockEntry) || ($lockEntry['package'] ?? null) !== self::PACKAGE) {
+            throw new \RuntimeException('WordPress core is not managed by wpm. Run wpm install core first.');
+        }
+
+        if ($this->composer->requiredConstraint(self::PACKAGE) !== $manifest->core) {
+            $this->composer->run([
+                'require',
+                self::PACKAGE . ':' . $manifest->core,
+                '--no-update',
+                '--no-interaction',
+            ], $output);
+        }
+        $this->composer->run(['update', self::PACKAGE, '--no-interaction', '--no-progress'], $output);
+
+        $vendorRoot = rtrim($this->composer->vendorDir(), DIRECTORY_SEPARATOR)
+            . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, self::PACKAGE);
+        if (!is_dir($vendorRoot)) {
+            throw new \RuntimeException(sprintf('Composer did not install %s in the configured vendor directory.', self::PACKAGE));
+        }
+
+        $version = $this->wordpressDetector->detectVersion($vendorRoot);
+        if ($version === null) {
+            throw new \RuntimeException(sprintf('Could not read the WordPress version from %s.', $vendorRoot));
+        }
+
+        foreach (['wp-admin', 'wp-includes'] as $directory) {
+            if (!is_dir($vendorRoot . DIRECTORY_SEPARATOR . $directory)) {
+                throw new \RuntimeException(sprintf('The WordPress package is missing %s/.', $directory));
+            }
+        }
+
+        $webDir = rtrim($this->projectDir, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'web';
+        $previousVersion = $this->wordpressDetector->detectVersion();
+        if (($lockEntry['version'] ?? null) === $version && $previousVersion === $version) {
+            $output->writeln(sprintf('WordPress core is already up to date (%s).', $version));
+
+            return;
+        }
+
+        $this->maintenanceMode->run($webDir, $previousVersion !== null, function () use ($vendorRoot, $webDir, $version): void {
+            $this->copyCore($vendorRoot, $webDir);
+            $this->lockFile->updateCore(self::PACKAGE, $version);
+        });
+
+        $output->writeln(sprintf('Updated WordPress core to %s.', $version));
+        if ($previousVersion !== null && $previousVersion !== $version) {
+            $output->writeln('WordPress core files changed. Run `wp core update-db` or visit wp-admin to check for a database update.');
+        }
+        if (!is_dir($webDir . DIRECTORY_SEPARATOR . 'wp-content' . DIRECTORY_SEPARATOR . 'themes')) {
+            $output->writeln('The core package does not include a theme. Install a theme before using WordPress.');
+        }
+        $output->writeln('If wp-admin/ or wp-includes/ are already tracked by Git, remove them from the index with `git rm -r --cached web/wp-admin web/wp-includes`.');
+    }
+
     private function validateConstraint(string $constraint): void
     {
         try {

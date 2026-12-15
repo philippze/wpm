@@ -113,6 +113,172 @@ final class PackageInstaller
         return $successful;
     }
 
+    public function update(
+        PackageType $type,
+        array $names,
+        bool $force,
+        callable $confirmOverwrite,
+        OutputInterface $output
+    ): bool {
+        if (!$this->manifestFile->exists()) {
+            $output->writeln('<error>wpackage.json does not exist. Run wpm init first.</error>');
+
+            return false;
+        }
+
+        try {
+            $manifest = $this->manifestFile->read();
+        } catch (\Throwable $exception) {
+            $output->writeln(sprintf('<error>%s</error>', $exception->getMessage()));
+
+            return false;
+        }
+
+        $section = $type->manifestSection();
+        $manifestPackages = $manifest->{$section};
+        if ($names === []) {
+            $names = array_keys($manifestPackages);
+        }
+        if ($names === []) {
+            $output->writeln(sprintf('No %s packages are managed by wpm.', $type->value));
+
+            return true;
+        }
+
+        $successful = true;
+        foreach ($names as $name) {
+            try {
+                $this->updateOne($type, $name, $manifestPackages, $force, $confirmOverwrite, $output);
+            } catch (\Throwable $exception) {
+                $output->writeln(sprintf('<error>%s: %s</error>', $name, $exception->getMessage()));
+                $successful = false;
+            }
+        }
+
+        if ($successful) {
+            $output->writeln(sprintf('All %s packages updated successfully.', $type->value));
+        } else {
+            $output->writeln(sprintf('One or more %s packages could not be updated.', $type->value));
+        }
+
+        return $successful;
+    }
+
+    private function updateOne(
+        PackageType $type,
+        string $name,
+        array $manifestPackages,
+        bool $force,
+        callable $confirmOverwrite,
+        OutputInterface $output
+    ): void {
+        $this->validateName($name);
+        if (!array_key_exists($name, $manifestPackages)) {
+            throw new \RuntimeException(sprintf('%s is not managed by wpm.', $name));
+        }
+
+        $section = $type->manifestSection();
+        $lock = $this->lockFile->read();
+        $lockEntry = $lock[$section][$name] ?? null;
+        $composerPackage = $type->composerNamespace() . '/' . $name;
+        if (!is_array($lockEntry) || ($lockEntry['package'] ?? null) !== $composerPackage) {
+            throw new \RuntimeException(sprintf('%s is not managed by wpm. Run wpm install %s %s first.', $name, $type->value, $name));
+        }
+
+        $constraint = $manifestPackages[$name];
+        $this->validateConstraint($constraint);
+        $this->configureComposer($output);
+        $webDir = rtrim($this->projectDir, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'web';
+        $targetDir = $webDir . DIRECTORY_SEPARATOR . 'wp-content'
+            . DIRECTORY_SEPARATOR . $type->contentDirectory() . DIRECTORY_SEPARATOR . $name;
+        if (is_link($targetDir)) {
+            throw new \RuntimeException(sprintf('%s is a symbolic link; refusing to replace it.', $targetDir));
+        }
+        if (file_exists($targetDir) && !is_dir($targetDir)) {
+            throw new \RuntimeException(sprintf('%s exists but is not a directory.', $targetDir));
+        }
+
+        $snapshot = $this->snapshotComposerFiles();
+        $completed = false;
+        try {
+            if ($this->composer->requiredConstraint($composerPackage) !== $constraint) {
+                $this->composer->run([
+                    'require',
+                    $composerPackage . ':' . $constraint,
+                    '--no-update',
+                    '--no-interaction',
+                ], $output);
+            }
+            $this->composer->run(['update', $composerPackage, '--no-interaction', '--no-progress'], $output);
+
+            $vendorRoot = rtrim($this->composer->vendorDir(), DIRECTORY_SEPARATOR)
+                . DIRECTORY_SEPARATOR . $type->composerNamespace() . DIRECTORY_SEPARATOR . $name;
+            if (!is_dir($vendorRoot)) {
+                throw new \RuntimeException(sprintf(
+                    'Composer did not install %s at the configured vendor path. Check custom composer/installers paths.',
+                    $composerPackage
+                ));
+            }
+
+            $composerVersion = $this->composer->lockedVersion($composerPackage);
+            if ($composerVersion === null) {
+                throw new \RuntimeException(sprintf('Composer did not lock %s.', $composerPackage));
+            }
+            $version = $this->versionReader->read($type, $vendorRoot);
+            if ($version === null) {
+                throw new \RuntimeException(sprintf('Could not read the version from %s.', $vendorRoot));
+            }
+
+            $targetExists = is_dir($targetDir);
+            if ($targetExists && ($lockEntry['version'] ?? null) === $version) {
+                $completed = true;
+                $output->writeln(sprintf('%s %s is already up to date (%s).', ucfirst($type->value), $name, $version));
+
+                return;
+            }
+
+            $differences = ['modified' => [], 'missing' => [], 'added' => []];
+            $unverifiableManagedPackage = false;
+            $requiresOverwrite = false;
+            if ($targetExists) {
+                $baseline = $lockEntry['checksums'] ?? null;
+                if (is_array($baseline)) {
+                    $differences = $this->fileChecksums->differences($baseline, $this->fileChecksums->collect($targetDir));
+                    $requiresOverwrite = $differences['modified'] !== [] || $differences['missing'] !== [] || $differences['added'] !== [];
+                } else {
+                    $unverifiableManagedPackage = true;
+                    $requiresOverwrite = true;
+                }
+            }
+
+            if ($requiresOverwrite) {
+                $this->writeDifferences($name, $differences, $unverifiableManagedPackage, $output);
+                if (!$force && !$confirmOverwrite($name, $differences, $unverifiableManagedPackage)) {
+                    throw new \RuntimeException('Overwrite declined. Composer files have been restored.');
+                }
+            }
+
+            $this->maintenanceMode->run($webDir, $targetExists, function () use ($vendorRoot, $targetDir): void {
+                $this->filesystem->mirror($vendorRoot, $targetDir, null, ['override' => true, 'delete' => true]);
+            });
+            $this->writeGitIgnore($targetDir . DIRECTORY_SEPARATOR . '.gitignore');
+            $checksums = $this->fileChecksums->collect($targetDir);
+            $this->lockFile->updatePackage($section, $name, [
+                'package' => $composerPackage,
+                'version' => $version,
+                'composerVersion' => $composerVersion,
+                'checksums' => $checksums,
+            ]);
+
+            $completed = true;
+            $output->writeln(sprintf('Updated %s %s (%s).', $type->value, $name, $version));
+        } finally {
+            if (!$completed) {
+                $this->restoreComposerFiles($snapshot);
+            }
+        }
+    }
+
     private function installOne(
         PackageType $type,
         string $name,

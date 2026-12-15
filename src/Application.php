@@ -21,6 +21,6 @@ final class Application extends BaseApplication
         $this->addCommand(new InitCommand($projectDir ?? (getcwd() ?: '.')));
         $this->addCommand(new InstallCommand($projectDir ?? (getcwd() ?: '.')));
         $this->addCommand(new UninstallCommand());
-        $this->addCommand(new UpdateCommand());
+        $this->addCommand(new UpdateCommand($projectDir ?? (getcwd() ?: '.')));
     }
 }
