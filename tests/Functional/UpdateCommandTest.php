@@ -141,7 +141,9 @@ final class UpdateCommandTest extends TestCase
         );
 
         self::assertSame(Command::FAILURE, $declined->getStatusCode());
-        self::assertStringContainsString('Modified: akismet.php', $declined->getDisplay());
+        self::assertStringContainsString('files in', $declined->getDisplay());
+        self::assertStringContainsString('differ from installed version 1.0.0', $declined->getDisplay());
+        self::assertStringContainsString("diff -r 'vendor/wp-plugin/akismet' 'web/wp-content/plugins/akismet'", $declined->getDisplay());
         self::assertStringContainsString('use --force to overwrite', $declined->getDisplay());
         self::assertSame('local modification', file_get_contents($pluginDir . '/akismet.php'));
         self::assertSame($composerJson, file_get_contents($this->projectDir . '/composer.json'));

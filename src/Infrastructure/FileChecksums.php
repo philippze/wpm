@@ -49,30 +49,13 @@ final class FileChecksums
         return $checksums;
     }
 
-    public function differences(array $expected, array $actual): array
+    public function hash(string $directory): string
     {
-        $modified = [];
-        $missing = [];
-        $added = [];
-
-        foreach ($expected as $path => $checksum) {
-            if (!array_key_exists($path, $actual)) {
-                $missing[] = $path;
-            } elseif ($actual[$path] !== $checksum) {
-                $modified[] = $path;
-            }
+        $files = '';
+        foreach ($this->collect($directory) as $path => $checksum) {
+            $files .= $path . "\t" . $checksum . "\n";
         }
 
-        foreach ($actual as $path => $_checksum) {
-            if (!array_key_exists($path, $expected)) {
-                $added[] = $path;
-            }
-        }
-
-        sort($modified);
-        sort($missing);
-        sort($added);
-
-        return ['modified' => $modified, 'missing' => $missing, 'added' => $added];
+        return 'sha256:' . hash('sha256', $files);
     }
 }

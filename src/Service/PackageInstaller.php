@@ -264,14 +264,12 @@ final class PackageInstaller
                 return;
             }
 
-            $differences = ['modified' => [], 'missing' => [], 'added' => []];
             $unverifiableManagedPackage = false;
             $requiresOverwrite = false;
             if ($targetExists) {
-                $baseline = $lockEntry['checksums'] ?? null;
-                if (is_array($baseline)) {
-                    $differences = $this->fileChecksums->differences($baseline, $this->fileChecksums->collect($targetDir));
-                    $requiresOverwrite = $differences['modified'] !== [] || $differences['missing'] !== [] || $differences['added'] !== [];
+                $baseline = $lockEntry['hash'] ?? null;
+                if (is_string($baseline)) {
+                    $requiresOverwrite = $baseline !== $this->fileChecksums->hash($targetDir);
                 } else {
                     $unverifiableManagedPackage = true;
                     $requiresOverwrite = true;
@@ -279,7 +277,8 @@ final class PackageInstaller
             }
 
             if ($requiresOverwrite) {
-                $this->writeDifferences($name, $differences, $unverifiableManagedPackage, $output);
+                $installedVersion = is_string($lockEntry['version'] ?? null) ? $lockEntry['version'] : $version;
+                $this->writeLocalChanges($name, $targetDir, $installedVersion, $unverifiableManagedPackage, $this->diffHint($vendorRoot, $targetDir), $output);
                 if (!$force && !$confirmOverwrite(sprintf('Overwrite %s?', $name))) {
                     throw new \RuntimeException('Overwrite declined. Composer files have been restored.');
                 }
@@ -289,13 +288,12 @@ final class PackageInstaller
                 $this->filesystem->mirror($vendorRoot, $targetDir, null, ['override' => true, 'delete' => true]);
             });
             $this->writeGitIgnore($targetDir . DIRECTORY_SEPARATOR . '.gitignore');
-            $checksums = $this->fileChecksums->collect($targetDir);
             $this->lockFile->updatePackage($section, $name, [
                 'source' => 'composer',
                 'package' => $composerPackage,
                 'version' => $version,
                 'composerVersion' => $composerVersion,
-                'checksums' => $checksums,
+                'hash' => $this->fileChecksums->hash($targetDir),
             ]);
 
             $completed = true;
@@ -372,27 +370,24 @@ final class PackageInstaller
                 throw new \RuntimeException(sprintf('Could not read the version from %s.', $vendorRoot));
             }
 
-            $sourceChecksums = $this->fileChecksums->collect($vendorRoot);
+            $sourceHash = $this->fileChecksums->hash($vendorRoot);
             $requiresOverwrite = false;
-            $differences = ['modified' => [], 'missing' => [], 'added' => []];
             $unverifiableManagedPackage = false;
 
             if ($targetExists && $managed) {
-                $baseline = $lockEntry['checksums'] ?? null;
-                if (is_array($baseline)) {
-                    $differences = $this->fileChecksums->differences($baseline, $this->fileChecksums->collect($targetDir));
-                    $requiresOverwrite = $differences['modified'] !== [] || $differences['missing'] !== [] || $differences['added'] !== [];
+                $baseline = $lockEntry['hash'] ?? null;
+                if (is_string($baseline)) {
+                    $requiresOverwrite = $baseline !== $this->fileChecksums->hash($targetDir);
                 } else {
                     $unverifiableManagedPackage = true;
                     $requiresOverwrite = true;
                 }
             } elseif ($targetExists) {
-                $differences = $this->fileChecksums->differences($sourceChecksums, $this->fileChecksums->collect($targetDir));
-                $requiresOverwrite = $differences['modified'] !== [] || $differences['missing'] !== [] || $differences['added'] !== [];
+                $requiresOverwrite = $sourceHash !== $this->fileChecksums->hash($targetDir);
             }
 
             if ($requiresOverwrite) {
-                $this->writeDifferences($name, $differences, $unverifiableManagedPackage, $output);
+                $this->writeLocalChanges($name, $targetDir, $version, $unverifiableManagedPackage, $this->diffHint($vendorRoot, $targetDir), $output);
                 if (!$force && !$confirmOverwrite(sprintf('Overwrite %s?', $name))) {
                     throw new \RuntimeException('Overwrite declined. Composer files have been restored.');
                 }
@@ -406,7 +401,6 @@ final class PackageInstaller
             }
 
             $this->writeGitIgnore($targetDir . DIRECTORY_SEPARATOR . '.gitignore');
-            $checksums = $this->fileChecksums->collect($targetDir);
 
             $manifestPackages[$name] = $constraint;
             ksort($manifestPackages);
@@ -419,7 +413,7 @@ final class PackageInstaller
                 'package' => $composerPackage,
                 'version' => $version,
                 'composerVersion' => $composerVersion,
-                'checksums' => $checksums,
+                'hash' => $this->fileChecksums->hash($targetDir),
             ]);
 
             $completed = true;
@@ -464,32 +458,27 @@ final class PackageInstaller
             return;
         }
 
-        $baseline = $lockEntry['checksums'] ?? null;
-        if (!is_array($baseline)) {
-            $output->writeln('  Local files cannot be checked because the lock entry has no checksums.');
+        $baseline = $lockEntry['hash'] ?? null;
+        if (!is_string($baseline)) {
+            $output->writeln('  Local files cannot be checked because the lock entry has no hash.');
 
             return;
         }
 
         try {
-            $differences = $this->fileChecksums->differences($baseline, $this->fileChecksums->collect($targetDir));
+            $hasLocalChanges = $baseline !== $this->fileChecksums->hash($targetDir);
         } catch (\Throwable $exception) {
             $output->writeln(sprintf('  Could not check ZIP package files: %s', $exception->getMessage()));
 
             return;
         }
-        if ($differences['modified'] === [] && $differences['missing'] === [] && $differences['added'] === []) {
-            $output->writeln('  ZIP package files match the lock-file checksums.');
+        if (!$hasLocalChanges) {
+            $output->writeln('  ZIP package files match the lock-file hash.');
 
             return;
         }
 
-        $output->writeln(sprintf('<comment>%s has local file changes:</comment>', $name));
-        foreach (['modified' => 'Modified', 'missing' => 'Missing', 'added' => 'Additional'] as $differenceType => $label) {
-            foreach ($differences[$differenceType] as $path) {
-                $output->writeln(sprintf('  %s: %s', $label, $path));
-            }
-        }
+        $output->writeln(sprintf('<comment>%s: installed from a ZIP file, skipped (files changed locally).</comment>', $name));
     }
 
     private function configureComposer(OutputInterface $output): void
@@ -649,19 +638,32 @@ final class PackageInstaller
         }
     }
 
-    private function writeDifferences(string $name, array $differences, bool $unverifiable, OutputInterface $output): void
+    private function writeLocalChanges(
+        string $name,
+        string $targetDir,
+        string $version,
+        bool $unverifiable,
+        ?string $diffHint,
+        OutputInterface $output
+    ): void
     {
-        $output->writeln(sprintf('<comment>%s already exists with local changes:</comment>', $name));
+        $output->writeln(sprintf('<comment>%s: files in %s differ from installed version %s.</comment>', $name, $targetDir, $version));
         if ($unverifiable) {
-            $output->writeln('  Existing lock data has no file checksums; the package cannot be verified.');
+            $output->writeln('  The existing lock entry has no hash; the package cannot be verified.');
         }
-
-        foreach (['modified' => 'Modified', 'missing' => 'Missing', 'added' => 'Additional'] as $type => $label) {
-            foreach ($differences[$type] as $path) {
-                $output->writeln(sprintf('  %s: %s', $label, $path));
-            }
+        if ($diffHint !== null) {
+            $output->writeln('  Compare with the Composer source using: ' . $diffHint);
         }
         $output->writeln('Replacing this directory will synchronize it with the package and delete additional files.');
+    }
+
+    private function diffHint(string $sourceDir, string $targetDir): string
+    {
+        $projectRoot = rtrim($this->projectDir, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
+        $sourcePath = str_starts_with($sourceDir, $projectRoot) ? substr($sourceDir, strlen($projectRoot)) : $sourceDir;
+        $targetPath = str_starts_with($targetDir, $projectRoot) ? substr($targetDir, strlen($projectRoot)) : $targetDir;
+
+        return sprintf('diff -r %s %s', escapeshellarg($sourcePath), escapeshellarg($targetPath));
     }
 
     private function writeGitIgnore(string $path): void

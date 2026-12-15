@@ -186,21 +186,23 @@ final class ZipPackageInstaller
             }
 
             $targetExists = is_dir($targetDir);
-            $sourceChecksums = $this->fileChecksums->collect($extracted['packageDirectory']);
-            $differences = ['modified' => [], 'missing' => [], 'added' => []];
+            $sourceHash = $this->fileChecksums->hash($extracted['packageDirectory']);
             $unverifiable = false;
             $warnings = [];
             if ($targetExists && is_array($lockEntry)) {
-                $baseline = $lockEntry['checksums'] ?? null;
-                if (is_array($baseline)) {
-                    $differences = $this->fileChecksums->differences($baseline, $this->fileChecksums->collect($targetDir));
+                $baseline = $lockEntry['hash'] ?? null;
+                if (is_string($baseline)) {
+                    $hasLocalChanges = $baseline !== $this->fileChecksums->hash($targetDir);
                 } else {
                     $unverifiable = true;
+                    $hasLocalChanges = false;
                 }
             } elseif ($targetExists) {
-                $differences = $this->fileChecksums->differences($sourceChecksums, $this->fileChecksums->collect($targetDir));
+                $hasLocalChanges = $sourceHash !== $this->fileChecksums->hash($targetDir);
+            } else {
+                $hasLocalChanges = false;
             }
-            $hasDifferences = $unverifiable || $differences['modified'] !== [] || $differences['missing'] !== [] || $differences['added'] !== [];
+            $hasDifferences = $unverifiable || $hasLocalChanges;
 
             try {
                 if (!Semver::satisfies($version, $constraint)) {
@@ -226,7 +228,7 @@ final class ZipPackageInstaller
                 $output->writeln('<comment>Warning: ' . $warning . '</comment>');
             }
             if ($hasDifferences) {
-                $this->writeDifferences($name, $differences, $unverifiable, $output);
+                $this->writeLocalChanges($name, $targetDir, $previousVersion ?? $version, $unverifiable, $output);
             }
 
             if (($warnings !== [] || $hasDifferences) && !$force && !$confirm(sprintf('Continue with ZIP package %s?', $name))) {
@@ -252,7 +254,7 @@ final class ZipPackageInstaller
             $this->lockFile->updatePackage($section, $name, [
                 'source' => 'zip',
                 'version' => $version,
-                'checksums' => $this->fileChecksums->collect($targetDir),
+                'hash' => $this->fileChecksums->hash($targetDir),
             ]);
 
             $output->writeln(sprintf('%s %s %s (%s).', $adoptedIdenticalPackage ? 'Adopted' : 'Installed', $type->value, $name, $version));
@@ -280,17 +282,11 @@ final class ZipPackageInstaller
         }
     }
 
-    private function writeDifferences(string $name, array $differences, bool $unverifiable, OutputInterface $output): void
+    private function writeLocalChanges(string $name, string $targetDir, string $version, bool $unverifiable, OutputInterface $output): void
     {
-        $output->writeln(sprintf('<comment>%s already exists with local changes:</comment>', $name));
+        $output->writeln(sprintf('<comment>%s: files in %s differ from version %s.</comment>', $name, $targetDir, $version));
         if ($unverifiable) {
-            $output->writeln('  Existing lock data has no file checksums; the package cannot be verified.');
-        }
-
-        foreach (['modified' => 'Modified', 'missing' => 'Missing', 'added' => 'Additional'] as $type => $label) {
-            foreach ($differences[$type] as $path) {
-                $output->writeln(sprintf('  %s: %s', $label, $path));
-            }
+            $output->writeln('  The existing lock entry has no hash; the package cannot be verified.');
         }
         $output->writeln('Replacing this directory will synchronize it with the ZIP package and delete additional files.');
     }

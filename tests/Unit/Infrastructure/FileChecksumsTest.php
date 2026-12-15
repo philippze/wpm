@@ -37,16 +37,38 @@ final class FileChecksumsTest extends TestCase
         self::assertArrayNotHasKey('.gitignore', $checksums);
     }
 
-    public function testReportsModifiedMissingAndAddedFiles(): void
+    public function testHashIgnoresRootGitIgnoreAndIsIndependentOfFileOrder(): void
     {
-        $differences = (new FileChecksums())->differences(
-            ['modified.txt' => 'old', 'missing.txt' => 'missing'],
-            ['modified.txt' => 'new', 'added.txt' => 'added']
-        );
+        $first = $this->directory . '/first';
+        $second = $this->directory . '/second';
+        mkdir($first);
+        mkdir($second);
+        file_put_contents($first . '/b.txt', 'second');
+        file_put_contents($first . '/a.txt', 'first');
+        file_put_contents($first . '/.gitignore', "*\n");
+        file_put_contents($second . '/a.txt', 'first');
+        file_put_contents($second . '/b.txt', 'second');
+        file_put_contents($second . '/.gitignore', 'different');
 
-        self::assertSame(
-            ['modified' => ['modified.txt'], 'missing' => ['missing.txt'], 'added' => ['added.txt']],
-            $differences
-        );
+        $checksums = new FileChecksums();
+        $hash = $checksums->hash($first);
+
+        self::assertMatchesRegularExpression('/^sha256:[a-f0-9]{64}$/', $hash);
+        self::assertSame($hash, $checksums->hash($second));
+    }
+
+    public function testHashChangesWhenFilesAreRenamedOrContentsChange(): void
+    {
+        $path = $this->directory . '/file.txt';
+        file_put_contents($path, 'content');
+        $checksums = new FileChecksums();
+        $originalHash = $checksums->hash($this->directory);
+
+        rename($path, $this->directory . '/renamed.txt');
+        $renamedHash = $checksums->hash($this->directory);
+        self::assertNotSame($originalHash, $renamedHash);
+
+        file_put_contents($this->directory . '/renamed.txt', 'changed content');
+        self::assertNotSame($renamedHash, $checksums->hash($this->directory));
     }
 }

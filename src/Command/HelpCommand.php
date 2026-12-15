@@ -47,7 +47,7 @@ final class HelpCommand extends SymfonyHelpCommand
 
                 <comment>Project files:</comment>
                   wpackage.json       Declared package constraints.
-                  wpackage-lock.json  Resolved package versions and managed-file checksums.
+                  wpackage-lock.json  Resolved package versions and managed-file hashes.
                   composer.json       Composer project requirements.
                   vendor/             Composer-installed package sources.
                   web/                Classic WordPress file tree.

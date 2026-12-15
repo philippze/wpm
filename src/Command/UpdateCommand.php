@@ -33,7 +33,7 @@ final class UpdateCommand extends Command
             ->addArgument('names', InputArgument::IS_ARRAY, 'Package name(s) to update.')
             ->addOption('force', 'f', InputOption::VALUE_NONE, 'Overwrite existing package files without prompting.')
             ->setHelp(<<<'HELP'
-                Updates wpm-managed WordPress core, plugins, and themes within the constraints in wpackage.json. The manifest is not changed; resolved versions and package checksums are recorded in wpackage-lock.json.
+                Updates wpm-managed WordPress core, plugins, and themes within the constraints in wpackage.json. The manifest is not changed; resolved versions and package hashes are recorded in wpackage-lock.json.
 
                 Usage:
                   wpm update

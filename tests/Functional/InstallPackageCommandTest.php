@@ -63,7 +63,8 @@ final class InstallPackageCommandTest extends TestCase
         $lock = json_decode((string) file_get_contents($this->projectDir . '/wpackage-lock.json'), true, 512, JSON_THROW_ON_ERROR);
         self::assertSame('wp-plugin/akismet', $lock['plugins']['akismet']['package']);
         self::assertSame('2.2.5', $lock['plugins']['akismet']['version']);
-        self::assertArrayHasKey('akismet.php', $lock['plugins']['akismet']['checksums']);
+        self::assertStringStartsWith('sha256:', $lock['plugins']['akismet']['hash']);
+        self::assertArrayNotHasKey('checksums', $lock['plugins']['akismet']);
 
         $composerJson = json_decode((string) file_get_contents($this->projectDir . '/composer.json'), true, 512, JSON_THROW_ON_ERROR);
         self::assertSame('*', $composerJson['require']['wp-plugin/akismet']);
@@ -164,8 +165,10 @@ final class InstallPackageCommandTest extends TestCase
         );
 
         self::assertSame(Command::FAILURE, $status);
-        self::assertStringContainsString('akismet already exists with local changes', $tester->getDisplay());
-        self::assertStringContainsString('Modified: assets.txt', $tester->getDisplay());
+        self::assertStringContainsString('akismet: files in', $tester->getDisplay());
+        self::assertStringContainsString('differ from installed version 1.0.0', $tester->getDisplay());
+        self::assertStringContainsString("diff -r 'vendor/wp-plugin/akismet' 'web/wp-content/plugins/akismet'", $tester->getDisplay());
+        self::assertStringNotContainsString('Modified:', $tester->getDisplay());
         self::assertSame('custom assets', file_get_contents($pluginDir . '/assets.txt'));
         $composerJson = json_decode((string) file_get_contents($this->projectDir . '/composer.json'), true, 512, JSON_THROW_ON_ERROR);
         self::assertArrayNotHasKey('wp-plugin/akismet', $composerJson['require']);
@@ -196,7 +199,8 @@ final class InstallPackageCommandTest extends TestCase
         );
 
         self::assertSame(Command::FAILURE, $status);
-        self::assertStringContainsString('Modified: akismet.php', $tester->getDisplay());
+        self::assertStringContainsString('files in', $tester->getDisplay());
+        self::assertStringContainsString("diff -r 'vendor/wp-plugin/akismet' 'web/wp-content/plugins/akismet'", $tester->getDisplay());
         self::assertStringContainsString('use --force to overwrite', $tester->getDisplay());
         self::assertSame('local modification', file_get_contents($pluginDir . '/akismet.php'));
         self::assertSame($composerJson, file_get_contents($this->projectDir . '/composer.json'));
@@ -226,7 +230,7 @@ final class InstallPackageCommandTest extends TestCase
         );
 
         self::assertSame(Command::SUCCESS, $status, $tester->getDisplay());
-        self::assertStringContainsString('Additional: custom-cache.txt', $tester->getDisplay());
+        self::assertStringContainsString('files in', $tester->getDisplay());
         self::assertStringContainsString('Version: 2.0.0', file_get_contents($pluginDir . '/akismet.php'));
         self::assertFileDoesNotExist($pluginDir . '/obsolete.txt');
         self::assertFileDoesNotExist($pluginDir . '/custom-cache.txt');
