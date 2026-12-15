@@ -22,6 +22,7 @@ final class CoreInstaller
     private readonly Composer $composer;
     private readonly Filesystem $filesystem;
     private readonly WordPressDetector $wordpressDetector;
+    private readonly MaintenanceMode $maintenanceMode;
 
     public function __construct(private readonly string $projectDir)
     {
@@ -30,6 +31,7 @@ final class CoreInstaller
         $this->composer = new Composer($projectDir);
         $this->filesystem = new Filesystem();
         $this->wordpressDetector = new WordPressDetector($projectDir);
+        $this->maintenanceMode = new MaintenanceMode($this->filesystem);
     }
 
     public function install(?string $requestedConstraint, OutputInterface $output): void
@@ -72,35 +74,10 @@ final class CoreInstaller
 
         $webDir = rtrim($this->projectDir, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'web';
         $previousVersion = $this->wordpressDetector->detectVersion();
-        $maintenanceFile = $webDir . DIRECTORY_SEPARATOR . '.maintenance';
-        $createdMaintenanceFile = false;
-
-        $this->filesystem->mkdir($webDir);
-        try {
-            if ($previousVersion !== null && !file_exists($maintenanceFile) && !is_link($maintenanceFile)) {
-                $contents = '<?php $upgrading = ' . time() . "; ?>\n";
-                $stream = @fopen($maintenanceFile, 'x');
-                if ($stream === false) {
-                    throw new \RuntimeException(sprintf('Could not create %s.', $maintenanceFile));
-                }
-                $createdMaintenanceFile = true;
-
-                try {
-                    if (fwrite($stream, $contents) !== strlen($contents)) {
-                        throw new \RuntimeException(sprintf('Could not write %s.', $maintenanceFile));
-                    }
-                } finally {
-                    fclose($stream);
-                }
-            }
-
+        $this->maintenanceMode->run($webDir, $previousVersion !== null, function () use ($vendorRoot, $webDir, $version): void {
             $this->copyCore($vendorRoot, $webDir);
             $this->lockFile->updateCore(self::PACKAGE, $version);
-        } finally {
-            if ($createdMaintenanceFile && is_file($maintenanceFile)) {
-                @unlink($maintenanceFile);
-            }
-        }
+        });
 
         $output->writeln(sprintf('Installed WordPress core %s.', $version));
         if ($previousVersion !== null && $previousVersion !== $version) {

@@ -21,31 +21,90 @@ $composerJson = is_file($composerJsonPath)
     ? json_decode((string) file_get_contents($composerJsonPath), true, 512, JSON_THROW_ON_ERROR)
     : [];
 $composerJson['require'] ??= [];
-$packageName = 'roots/wordpress-no-content';
+$command = $arguments[0] ?? null;
 
-if (($arguments[0] ?? null) === 'require') {
-    $packageSpec = null;
+if ($command === 'config') {
+    $options = array_values(array_filter(array_slice($arguments, 1), static fn (string $argument): bool => str_starts_with($argument, '--')));
+    $values = array_values(array_filter(array_slice($arguments, 1), static fn (string $argument): bool => !str_starts_with($argument, '--')));
+    $key = $values[0] ?? '';
+    $value = $values[1] ?? null;
+
+    if ($key === 'repositories.wp-packages') {
+        $composerJson['repositories']['wp-packages'] = ['type' => $value, 'url' => $values[2] ?? null];
+    } elseif ($key === 'allow-plugins.composer/installers') {
+        $composerJson['config']['allow-plugins']['composer/installers'] = in_array('--json', $options, true)
+            ? json_decode($value ?? '', true, 512, JSON_THROW_ON_ERROR)
+            : $value;
+    } elseif ($key === 'extra.installer-paths') {
+        $composerJson['extra']['installer-paths'] = json_decode($value ?? '', true, 512, JSON_THROW_ON_ERROR);
+    } else {
+        fwrite(STDERR, "Unsupported fake Composer config key.\n");
+        exit(2);
+    }
+
+    file_put_contents(
+        $composerJsonPath,
+        json_encode($composerJson, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n"
+    );
+    exit(0);
+}
+
+$packageName = null;
+$constraint = null;
+$packageSpec = null;
+if ($command === 'require') {
     foreach (array_slice($arguments, 1) as $argument) {
         if (!str_starts_with($argument, '-')) {
             $packageSpec = $argument;
             break;
         }
     }
-
     if ($packageSpec === null || !str_contains($packageSpec, ':')) {
         fwrite(STDERR, "Missing package constraint.\n");
         exit(2);
     }
-
     [$packageName, $constraint] = explode(':', $packageSpec, 2);
     $composerJson['require'][$packageName] = $constraint;
     file_put_contents(
         $composerJsonPath,
         json_encode($composerJson, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n"
     );
-} elseif (($arguments[0] ?? null) !== 'install') {
+    if (in_array('--no-update', $arguments, true)) {
+        exit(0);
+    }
+} elseif ($command === 'update') {
+    $packageName = $arguments[1] ?? null;
+    $withIndex = array_search('--with', $arguments, true);
+    if ($withIndex !== false && isset($arguments[$withIndex + 1])) {
+        [$withPackage, $constraint] = explode(':', $arguments[$withIndex + 1], 2);
+        if ($withPackage !== $packageName) {
+            fwrite(STDERR, "The --with package did not match the update target.\n");
+            exit(2);
+        }
+    }
+    if ($packageName === null) {
+        fwrite(STDERR, "Missing update package.\n");
+        exit(2);
+    }
+} elseif ($command !== 'install') {
     fwrite(STDERR, "Unsupported fake Composer command.\n");
     exit(2);
+}
+
+$fakeMissingPackages = array_filter(explode(',', getenv('WPM_FAKE_MISSING_PACKAGES') ?: ''));
+if ($packageName !== null && (in_array($packageName, $fakeMissingPackages, true) || in_array('*', $fakeMissingPackages, true))) {
+    fwrite(STDERR, "Simulated unavailable package: $packageName\n");
+    exit(1);
+}
+
+$packageVersion = $constraint ?? (getenv('WPM_FAKE_PACKAGE_VERSION') ?: '2.2.5');
+$unavailableVersions = array_filter(explode(',', getenv('WPM_FAKE_UNAVAILABLE_VERSIONS') ?: ''));
+if ($command === 'update' && $constraint !== null && in_array($constraint, $unavailableVersions, true)) {
+    fwrite(STDERR, "Simulated unavailable package version: $constraint\n");
+    exit(1);
+}
+if ($command === 'update' && $constraint === null || $command === 'require' && !in_array('--no-update', $arguments, true)) {
+    $packageVersion = getenv('WPM_FAKE_PACKAGE_VERSION') ?: '2.2.5';
 }
 
 $vendorDir = $composerJson['config']['vendor-dir'] ?? 'vendor';
@@ -53,22 +112,96 @@ if (!str_starts_with($vendorDir, '/')) {
     $vendorDir = $projectDir . '/' . $vendorDir;
 }
 
-$packageDir = rtrim($vendorDir, '/') . '/roots/wordpress-no-content';
-if (is_dir($packageDir)) {
-    $iterator = new RecursiveIteratorIterator(
-        new RecursiveDirectoryIterator($packageDir, FilesystemIterator::SKIP_DOTS),
-        RecursiveIteratorIterator::CHILD_FIRST
-    );
-    foreach ($iterator as $item) {
-        $item->isDir() ? rmdir($item->getPathname()) : unlink($item->getPathname());
+$packagesToInstall = [];
+if ($command === 'install') {
+    foreach ($composerJson['require'] as $requiredPackage => $_requiredConstraint) {
+        if ($requiredPackage === 'roots/wordpress-no-content' || str_starts_with($requiredPackage, 'wp-plugin/') || str_starts_with($requiredPackage, 'wp-theme/')) {
+            $packagesToInstall[] = $requiredPackage;
+        }
     }
-    rmdir($packageDir);
+} elseif ($packageName !== null) {
+    $packagesToInstall[] = $packageName;
 }
 
-mkdir($packageDir . '/wp-admin', 0777, true);
-mkdir($packageDir . '/wp-includes', 0777, true);
-file_put_contents($packageDir . '/wp-admin/admin.php', "<?php\n");
-file_put_contents($packageDir . '/wp-includes/version.php', "<?php\n\$wp_version = '" . (getenv('WPM_FAKE_WP_VERSION') ?: '6.9.1') . "';\n");
-file_put_contents($packageDir . '/wp-includes/new-file.php', "<?php\n");
-file_put_contents($packageDir . '/index.php', "<?php // Fake WordPress core\n");
-file_put_contents($packageDir . '/wp-load.php', "<?php\n");
+$lockPath = $projectDir . '/composer.lock';
+$lock = is_file($lockPath)
+    ? json_decode((string) file_get_contents($lockPath), true, 512, JSON_THROW_ON_ERROR)
+    : ['packages' => [], 'packages-dev' => []];
+$lock['packages'] ??= [];
+
+foreach ($packagesToInstall as $installPackage) {
+    $version = $installPackage === 'roots/wordpress-no-content'
+        ? (getenv('WPM_FAKE_WP_VERSION') ?: '6.9.1')
+        : ($packageName === $installPackage && $command === 'update' && $constraint !== null
+            ? $constraint
+            : (getenv('WPM_FAKE_PACKAGE_VERSION') ?: '2.2.5'));
+    $lock['packages'] = array_values(array_filter(
+        $lock['packages'],
+        static fn (array $lockedPackage): bool => ($lockedPackage['name'] ?? null) !== $installPackage
+    ));
+    $lock['packages'][] = ['name' => $installPackage, 'version' => $version, 'type' => 'wordpress-plugin'];
+
+    if ($installPackage === 'roots/wordpress-no-content') {
+        $packageDir = rtrim($vendorDir, '/') . '/roots/wordpress-no-content';
+        if (is_dir($packageDir)) {
+            $iterator = new RecursiveIteratorIterator(
+                new RecursiveDirectoryIterator($packageDir, FilesystemIterator::SKIP_DOTS),
+                RecursiveIteratorIterator::CHILD_FIRST
+            );
+            foreach ($iterator as $item) {
+                $item->isDir() ? rmdir($item->getPathname()) : unlink($item->getPathname());
+            }
+            rmdir($packageDir);
+        }
+
+        mkdir($packageDir . '/wp-admin', 0777, true);
+        mkdir($packageDir . '/wp-includes', 0777, true);
+        file_put_contents($packageDir . '/wp-admin/admin.php', "<?php\n");
+        file_put_contents($packageDir . '/wp-includes/version.php', "<?php\n\$wp_version = '" . $version . "';\n");
+        file_put_contents($packageDir . '/wp-includes/new-file.php', "<?php\n");
+        file_put_contents($packageDir . '/index.php', "<?php // Fake WordPress core\n");
+        file_put_contents($packageDir . '/wp-load.php', "<?php\n");
+        continue;
+    }
+
+    [$namespace, $slug] = explode('/', $installPackage, 2);
+    $packageType = $namespace === 'wp-plugin' ? 'wordpress-plugin' : 'wordpress-theme';
+    $targetPath = null;
+    foreach ($composerJson['extra']['installer-paths'] ?? [] as $path => $filters) {
+        if (in_array('type:' . $packageType, $filters, true)) {
+            $targetPath = str_replace('{$name}', $slug, $path);
+            break;
+        }
+    }
+    if ($targetPath === null) {
+        $targetPath = 'wp-content/' . ($namespace === 'wp-plugin' ? 'plugins' : 'themes') . '/' . $slug;
+    }
+    $packageDir = str_starts_with($targetPath, '/') ? $targetPath : $projectDir . '/' . $targetPath;
+    if (is_dir($packageDir)) {
+        $iterator = new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator($packageDir, FilesystemIterator::SKIP_DOTS),
+            RecursiveIteratorIterator::CHILD_FIRST
+        );
+        foreach ($iterator as $item) {
+            $item->isDir() ? rmdir($item->getPathname()) : unlink($item->getPathname());
+        }
+        rmdir($packageDir);
+    }
+
+    mkdir($packageDir, 0777, true);
+    if ($packageType === 'wordpress-plugin') {
+        file_put_contents($packageDir . '/' . $slug . '.php', "<?php\n/*\nPlugin Name: Fake " . $slug . "\nVersion: " . $version . "\n*/\n");
+    } else {
+        file_put_contents($packageDir . '/style.css', "/*\nTheme Name: Fake " . $slug . "\nVersion: " . $version . "\n*/\n");
+        file_put_contents($packageDir . '/index.php', "<?php // Fake theme\n");
+    }
+    file_put_contents($packageDir . '/assets.txt', 'assets for ' . $version);
+    if ($version === '1.0.0') {
+        file_put_contents($packageDir . '/obsolete.txt', 'obsolete');
+    }
+}
+
+file_put_contents(
+    $lockPath,
+    json_encode($lock, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n"
+);

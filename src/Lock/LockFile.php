@@ -66,4 +66,16 @@ final class LockFile
         $lock['core'] = ['package' => $package, 'version' => $version];
         $this->write($lock);
     }
+
+    public function updatePackage(string $section, string $name, array $entry): void
+    {
+        if (!in_array($section, ['plugins', 'themes'], true)) {
+            throw new \InvalidArgumentException(sprintf('Unsupported lock section "%s".', $section));
+        }
+
+        $lock = $this->read();
+        $lock[$section][$name] = $entry;
+        ksort($lock[$section]);
+        $this->write($lock);
+    }
 }

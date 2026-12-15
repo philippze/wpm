@@ -25,6 +25,49 @@ final class Composer
         return is_string($constraint) ? $constraint : null;
     }
 
+    public function lockedVersion(string $package): ?string
+    {
+        $path = rtrim($this->projectDir, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'composer.lock';
+        if (!is_file($path)) {
+            return null;
+        }
+
+        $contents = @file_get_contents($path);
+        if ($contents === false) {
+            throw new \RuntimeException(sprintf('Could not read %s.', $path));
+        }
+
+        try {
+            $lock = json_decode($contents, true, 512, JSON_THROW_ON_ERROR);
+        } catch (\JsonException $exception) {
+            throw new \RuntimeException(sprintf('Invalid composer.lock: %s', $exception->getMessage()), 0, $exception);
+        }
+
+        foreach (array_merge($lock['packages'] ?? [], $lock['packages-dev'] ?? []) as $lockedPackage) {
+            if (($lockedPackage['name'] ?? null) === $package && is_string($lockedPackage['version'] ?? null)) {
+                return $lockedPackage['version'];
+            }
+        }
+
+        return null;
+    }
+
+    public function configuration(): array
+    {
+        return $this->readComposerJson();
+    }
+
+    public function configuredVendorDir(): string
+    {
+        $composerJson = $this->readComposerJson();
+        $vendorDir = $composerJson['config']['vendor-dir'] ?? 'vendor';
+        if (!is_string($vendorDir) || $vendorDir === '') {
+            throw new \RuntimeException('The Composer vendor-dir configuration must be a non-empty path.');
+        }
+
+        return rtrim($vendorDir, '/\\');
+    }
+
     public function vendorDir(): string
     {
         $composerJson = $this->readComposerJson();
