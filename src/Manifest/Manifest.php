@@ -6,11 +6,15 @@ namespace Wpm\Manifest;
 
 final class Manifest
 {
+    public readonly ?string $siteurl;
+
     public function __construct(
         public readonly string $core,
         public readonly array $plugins,
-        public readonly array $themes
+        public readonly array $themes,
+        ?string $siteurl = null
     ) {
+        $this->siteurl = $siteurl === null ? null : SiteUrl::normalize($siteurl);
     }
 
     public static function fromArray(array $data): self
@@ -31,7 +35,11 @@ final class Manifest
             }
         }
 
-        return new self($data['core'], $data['plugins'], $data['themes']);
+        if (array_key_exists('siteurl', $data) && !is_string($data['siteurl'])) {
+            throw new \InvalidArgumentException('The siteurl must be a string.');
+        }
+
+        return new self($data['core'], $data['plugins'], $data['themes'], $data['siteurl'] ?? null);
     }
 
     public function toJson(): string
@@ -41,7 +49,24 @@ final class Manifest
             'plugins' => $this->plugins === [] ? (object) [] : $this->plugins,
             'themes' => $this->themes === [] ? (object) [] : $this->themes,
         ];
+        if ($this->siteurl !== null) {
+            $manifest = ['siteurl' => $this->siteurl] + $manifest;
+        }
 
         return json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
+    }
+
+    public function withCore(string $core): self
+    {
+        return new self($core, $this->plugins, $this->themes, $this->siteurl);
+    }
+
+    public function withPackages(string $section, array $packages): self
+    {
+        return match ($section) {
+            'plugins' => new self($this->core, $packages, $this->themes, $this->siteurl),
+            'themes' => new self($this->core, $this->plugins, $packages, $this->siteurl),
+            default => throw new \InvalidArgumentException(sprintf('Unknown manifest package section "%s".', $section)),
+        };
     }
 }

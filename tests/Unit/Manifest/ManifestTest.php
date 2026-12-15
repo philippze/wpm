@@ -28,4 +28,36 @@ final class ManifestTest extends TestCase
             $manifest->toJson()
         );
     }
+
+    public function testSerializesSiteUrlBeforeOtherFieldsAndPreservesItInWithers(): void
+    {
+        $manifest = new Manifest('^6.9', ['akismet' => '^5.3'], [], 'https://www.example.com/');
+
+        self::assertSame(
+            "{\n    \"siteurl\": \"https://www.example.com\",\n    \"core\": \"^6.9\",\n    \"plugins\": {\n        \"akismet\": \"^5.3\"\n    },\n    \"themes\": {}\n}\n",
+            $manifest->toJson()
+        );
+        self::assertSame('https://www.example.com', $manifest->withCore('^7.0')->siteurl);
+        self::assertSame('https://www.example.com', $manifest->withPackages('themes', ['my-theme' => '*'])->siteurl);
+    }
+
+    public function testFromArrayValidatesSiteUrl(): void
+    {
+        $manifest = Manifest::fromArray([
+            'core' => '*',
+            'plugins' => [],
+            'themes' => [],
+            'siteurl' => 'https://www.example.com/',
+        ]);
+
+        self::assertSame('https://www.example.com', $manifest->siteurl);
+
+        $this->expectException(\InvalidArgumentException::class);
+        Manifest::fromArray([
+            'core' => '*',
+            'plugins' => [],
+            'themes' => [],
+            'siteurl' => 'ftp://www.example.com',
+        ]);
+    }
 }

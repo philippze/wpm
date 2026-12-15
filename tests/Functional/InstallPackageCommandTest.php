@@ -83,6 +83,22 @@ final class InstallPackageCommandTest extends TestCase
         );
     }
 
+    public function testPreservesSiteUrlWhenInstallingPlugin(): void
+    {
+        file_put_contents(
+            $this->projectDir . '/wpackage.json',
+            "{\n    \"siteurl\": \"https://www.example.com\",\n    \"core\": \"*\",\n    \"plugins\": {},\n    \"themes\": {}\n}\n"
+        );
+        $tester = $this->createApplicationTester();
+
+        $status = $tester->run(['command' => 'install', 'type' => 'plugin', 'names' => ['akismet']], ['decorated' => false]);
+
+        self::assertSame(Command::SUCCESS, $status, $tester->getDisplay());
+        $manifest = json_decode((string) file_get_contents($this->projectDir . '/wpackage.json'), true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame('https://www.example.com', $manifest['siteurl']);
+        self::assertArrayHasKey('akismet', $manifest['plugins']);
+    }
+
     public function testInstallsThemeWithRequestedConstraintIntoThemesDirectory(): void
     {
         $this->writeManifest();

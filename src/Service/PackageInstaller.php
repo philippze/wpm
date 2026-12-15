@@ -404,9 +404,7 @@ final class PackageInstaller
 
             $manifestPackages[$name] = $constraint;
             ksort($manifestPackages);
-            $manifest = $section === 'plugins'
-                ? new Manifest($manifest->core, $manifestPackages, $manifest->themes)
-                : new Manifest($manifest->core, $manifest->plugins, $manifestPackages);
+            $manifest = $manifest->withPackages($section, $manifestPackages);
             $this->manifestFile->save($manifest);
             $this->lockFile->updatePackage($section, $name, [
                 'source' => 'composer',

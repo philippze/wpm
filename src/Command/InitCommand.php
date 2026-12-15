@@ -15,6 +15,7 @@ use Symfony\Component\Console\Helper\QuestionHelper;
 use Wpm\Environment\WordPressDetector;
 use Wpm\Manifest\Manifest;
 use Wpm\Manifest\ManifestFile;
+use Wpm\Manifest\SiteUrl;
 
 #[AsCommand(name: 'init', description: 'Initialize a wpm project.')]
 final class InitCommand extends Command
@@ -35,15 +36,18 @@ final class InitCommand extends Command
     {
         $this
             ->addOption('yes', 'y', InputOption::VALUE_NONE, 'Use the suggested core version constraint without asking.')
+            ->addOption('siteurl', null, InputOption::VALUE_REQUIRED, 'Set the production site URL (WP_SITEURL).')
             ->setHelp(<<<'HELP'
                 Creates a wpackage.json manifest in the project root. This command does not install WordPress or any packages.
 
                 If WordPress is already present in web/, its version is used to suggest a Composer constraint. Otherwise, the default is *.
-                Use --yes to accept the suggested constraint without an interactive prompt.
+                In interactive mode, wpm also asks for the production site URL (WP_SITEURL). Use --siteurl to provide it directly.
+                Use --yes to accept the suggested constraint without prompts; without --siteurl, no siteurl is written.
 
                 Examples:
                   wpm init
                   wpm init --yes
+                  wpm init --siteurl=https://www.example.com
                 HELP
             );
     }
@@ -79,8 +83,42 @@ final class InitCommand extends Command
             $constraint = $helper->ask($input, $output, $question);
         }
 
+        $siteurlOption = $input->getOption('siteurl');
+        if ($siteurlOption !== null) {
+            try {
+                $siteurl = SiteUrl::normalize((string) $siteurlOption);
+            } catch (\InvalidArgumentException $exception) {
+                $output->writeln('<error>' . $exception->getMessage() . '</error>');
+
+                return Command::FAILURE;
+            }
+        } elseif ($input->getOption('yes') || !$input->isInteractive()) {
+            $siteurl = null;
+            $output->writeln('No production site URL set. Add "siteurl" to wpackage.json when one is available.');
+        } else {
+            $question = new Question('Production site URL (WP_SITEURL), e.g. https://www.example.com (leave blank to skip): ');
+            $question->setValidator(static function (mixed $answer): ?string {
+                $answer = trim((string) $answer);
+
+                return $answer === '' ? null : SiteUrl::normalize($answer);
+            });
+
+            /** @var QuestionHelper $helper */
+            $helper = $this->getHelper('question');
+            try {
+                $siteurl = $helper->ask($input, $output, $question);
+            } catch (\InvalidArgumentException $exception) {
+                $output->writeln('<error>' . $exception->getMessage() . '</error>');
+
+                return Command::FAILURE;
+            }
+            if ($siteurl === null) {
+                $output->writeln('No production site URL set. Add "siteurl" to wpackage.json when one is available.');
+            }
+        }
+
         try {
-            $this->manifestFile->write(new Manifest($constraint, [], []));
+            $this->manifestFile->write(new Manifest($constraint, [], [], $siteurl));
         } catch (\RuntimeException $exception) {
             $output->writeln('<error>' . $exception->getMessage() . '</error>');
 

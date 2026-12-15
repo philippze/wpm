@@ -56,7 +56,7 @@ final class InitCommandTest extends TestCase
             "<?php\n\$wp_version = '6.9.1';\n"
         );
         $tester = $this->createApplicationTester();
-        $tester->setInputs(['']);
+        $tester->setInputs(['', '']);
 
         $status = $tester->run(['command' => 'init'], ['decorated' => false]);
 
@@ -69,7 +69,7 @@ final class InitCommandTest extends TestCase
     public function testPromptShowsHintAndWildcardDefault(): void
     {
         $tester = $this->createApplicationTester();
-        $tester->setInputs(['']);
+        $tester->setInputs(['', '']);
 
         $status = $tester->run(['command' => 'init'], ['decorated' => false]);
 
@@ -78,6 +78,7 @@ final class InitCommandTest extends TestCase
             "Use a Composer version constraint, e.g. ^6.9, ~6.9.0 or * for any version.\nWordPress core version constraint [*]: ",
             $tester->getDisplay()
         );
+        self::assertStringContainsString('Production site URL (WP_SITEURL), e.g. https://www.example.com (leave blank to skip): ', $tester->getDisplay());
         self::assertStringNotContainsString('Detected WordPress', $tester->getDisplay());
         self::assertStringContainsString('"core": "*"', file_get_contents($this->projectDir . '/wpackage.json'));
     }
@@ -85,13 +86,49 @@ final class InitCommandTest extends TestCase
     public function testAcceptsCustomConstraintAndRetriesInvalidInput(): void
     {
         $tester = $this->createApplicationTester();
-        $tester->setInputs(['not a constraint', '^6.7']);
+        $tester->setInputs(['not a constraint', '^6.7', '']);
 
         $status = $tester->run(['command' => 'init'], ['decorated' => false]);
 
         self::assertSame(Command::SUCCESS, $status);
         self::assertStringContainsString('"core": "^6.7"', file_get_contents($this->projectDir . '/wpackage.json'));
         self::assertStringContainsString('not a valid version constraint', $tester->getDisplay());
+    }
+
+    public function testPromptsForSiteUrlAndRetriesInvalidInput(): void
+    {
+        $tester = $this->createApplicationTester();
+        $tester->setInputs(['', 'https://example.com?preview=1', 'https://www.example.com/']);
+
+        $status = $tester->run(['command' => 'init'], ['decorated' => false]);
+
+        self::assertSame(Command::SUCCESS, $status, $tester->getDisplay());
+        self::assertStringContainsString('without credentials, query, or fragment', $tester->getDisplay());
+        self::assertStringContainsString('"siteurl": "https://www.example.com"', file_get_contents($this->projectDir . '/wpackage.json'));
+    }
+
+    public function testAcceptsSiteUrlOptionWithYesAndRejectsInvalidOption(): void
+    {
+        $tester = $this->createApplicationTester();
+
+        $status = $tester->run(
+            ['command' => 'init', '-y' => true, '--siteurl' => 'https://www.example.com/'],
+            ['decorated' => false]
+        );
+
+        self::assertSame(Command::SUCCESS, $status, $tester->getDisplay());
+        self::assertStringContainsString('"siteurl": "https://www.example.com"', file_get_contents($this->projectDir . '/wpackage.json'));
+
+        unlink($this->projectDir . '/wpackage.json');
+        $invalidTester = $this->createApplicationTester();
+        $invalidStatus = $invalidTester->run(
+            ['command' => 'init', '-y' => true, '--siteurl' => 'ftp://www.example.com'],
+            ['decorated' => false]
+        );
+
+        self::assertSame(Command::FAILURE, $invalidStatus);
+        self::assertStringContainsString('HTTP or HTTPS URL', $invalidTester->getDisplay());
+        self::assertFileDoesNotExist($this->projectDir . '/wpackage.json');
     }
 
     public function testDoesNotOverwriteExistingManifest(): void

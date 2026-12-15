@@ -10,7 +10,6 @@ use Symfony\Component\Filesystem\Filesystem;
 use Wpm\Environment\WordPressDetector;
 use Wpm\Infrastructure\Composer;
 use Wpm\Lock\LockFile;
-use Wpm\Manifest\Manifest;
 use Wpm\Manifest\ManifestFile;
 
 final class CoreInstaller
@@ -45,7 +44,7 @@ final class CoreInstaller
         $this->validateConstraint($constraint);
 
         if ($requestedConstraint !== null && $requestedConstraint !== $manifest->core) {
-            $manifest = new Manifest($constraint, $manifest->plugins, $manifest->themes);
+            $manifest = $manifest->withCore($constraint);
             $this->manifestFile->save($manifest);
         }
 
