@@ -14,6 +14,7 @@ use Symfony\Component\Console\Question\ConfirmationQuestion;
 use Wpm\Package\PackageType;
 use Wpm\Service\CoreInstaller;
 use Wpm\Service\PackageInstaller;
+use Wpm\Service\ZipPackageInstaller;
 
 #[AsCommand(name: 'install', description: 'Install WordPress core, plugins, and themes.')]
 final class InstallCommand extends Command
@@ -37,7 +38,9 @@ final class InstallCommand extends Command
                   wpm install core [<constraint>]
                   wpm install plugin <name>[@<constraint>] [<name>...]
                   wpm install theme <name>[@<constraint>] [<name>...]
+                  wpm install <file>.zip [<file>.zip...]
 
+                Plugin and theme packages may also be installed from a local ZIP archive. ZIP-installed files are not ignored by Git and should be committed.
                 If no constraint is supplied for a plugin or theme, * is used. Constraints are recorded in wpackage.json; resolved versions are recorded in wpackage-lock.json.
                 Existing managed files are checked for local changes before they are overwritten. Use --force to skip the confirmation.
                 Installing all packages with a bare `wpm install` is not yet implemented.
@@ -47,6 +50,8 @@ final class InstallCommand extends Command
                   wpm install core ^6.9
                   wpm install plugin akismet
                   wpm install plugin akismet@^5.3
+                  wpm install plugin ./downloads/premium-plugin.zip
+                  wpm install ./downloads/premium-plugin.zip
                   wpm install theme twentytwentyfive
                 HELP
             );
@@ -55,28 +60,37 @@ final class InstallCommand extends Command
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         $type = $input->getArgument('type');
-        if ($type === 'plugin' || $type === 'theme') {
-            $helper = $this->getHelper('question');
-            $confirmOverwrite = function (string $name, array $_differences, bool $_unverifiable) use ($helper, $input, $output): bool {
-                if (!$input->isInteractive()) {
-                    $output->writeln('Run interactively to confirm, or use --force to overwrite.');
+        $helper = $this->getHelper('question');
+        $confirm = function (string $question) use ($helper, $input, $output): bool {
+            if (!$input->isInteractive()) {
+                $output->writeln('Run interactively to confirm, or use --force to overwrite.');
 
-                    return false;
+                return false;
+            }
+
+            return $helper->ask(
+                $input,
+                $output,
+                new ConfirmationQuestion($question . ' [y/N] ', false)
+            );
+        };
+
+        if ($type !== null && str_ends_with(strtolower($type), '.zip')) {
+            $archives = [$type, ...$input->getArgument('names')];
+            foreach ($archives as $archive) {
+                if (!str_ends_with(strtolower($archive), '.zip')) {
+                    $output->writeln('<error>Without a package type, only ZIP archives can be installed. Use wpm install plugin|theme <name>.</error>');
+
+                    return Command::FAILURE;
                 }
-
-                return $helper->ask(
-                    $input,
-                    $output,
-                    new ConfirmationQuestion(sprintf('Overwrite %s? [y/N] ', $name), false)
-                );
-            };
+            }
 
             try {
-                $successful = (new PackageInstaller($this->projectDir))->install(
-                    PackageType::from($type),
-                    $input->getArgument('names'),
+                $successful = (new ZipPackageInstaller($this->projectDir))->installDetectingType(
+                    $archives,
+                    null,
                     $input->getOption('force'),
-                    $confirmOverwrite,
+                    $confirm,
                     $output
                 );
             } catch (\Throwable $exception) {
@@ -88,8 +102,65 @@ final class InstallCommand extends Command
             return $successful ? Command::SUCCESS : Command::FAILURE;
         }
 
+        if ($type === 'plugin' || $type === 'theme') {
+            $composerSpecifications = [];
+            $archives = [];
+            foreach ($input->getArgument('names') as $specification) {
+                if (str_ends_with(strtolower($specification), '.zip')) {
+                    $archives[] = $specification;
+                } else {
+                    $composerSpecifications[] = $specification;
+                }
+            }
+
+            $successful = true;
+            if ($composerSpecifications !== [] || $archives === []) {
+                try {
+                    $successful = (new PackageInstaller($this->projectDir))->install(
+                        PackageType::from($type),
+                        $composerSpecifications,
+                        $input->getOption('force'),
+                        $confirm,
+                        $output
+                    );
+                } catch (\Throwable $exception) {
+                    $output->writeln(sprintf('<error>%s</error>', $exception->getMessage()));
+
+                    return Command::FAILURE;
+                }
+            }
+
+            if ($archives !== []) {
+                try {
+                    $successful = (new ZipPackageInstaller($this->projectDir))->install(
+                        PackageType::from($type),
+                        $archives,
+                        null,
+                        $input->getOption('force'),
+                        $confirm,
+                        $output
+                    ) && $successful;
+                } catch (\Throwable $exception) {
+                    $output->writeln(sprintf('<error>%s</error>', $exception->getMessage()));
+
+                    return Command::FAILURE;
+                }
+            }
+
+            return $successful ? Command::SUCCESS : Command::FAILURE;
+        }
+
+        if ($type === null) {
+            $output->writeln('Installing all packages with a bare `wpm install` is not yet implemented.');
+
+            return Command::FAILURE;
+        }
+
         if ($type !== 'core') {
-            $output->writeln('The install command is not yet implemented.');
+            $output->writeln(sprintf(
+                '<error>Unknown package type "%s". Use core, plugin, theme, or the path to a ZIP archive.</error>',
+                $type
+            ));
 
             return Command::FAILURE;
         }

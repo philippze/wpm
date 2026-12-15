@@ -11,7 +11,7 @@ final class PackageVersionReader
     public function read(PackageType $type, string $packageDir): ?string
     {
         if ($type === PackageType::Theme) {
-            return $this->readHeader($packageDir . DIRECTORY_SEPARATOR . 'style.css', 'Version');
+            return $this->readHeader($packageDir . DIRECTORY_SEPARATOR . 'style.css', 'Version', 'Theme Name');
         }
 
         foreach (new \FilesystemIterator($packageDir, \FilesystemIterator::SKIP_DOTS) as $entry) {

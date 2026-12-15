@@ -35,6 +35,8 @@ final class ApplicationTest extends TestCase
         self::assertStringContainsString('install plugin|theme <name>[@<constraint>]', $tester->getDisplay());
         self::assertStringContainsString('wpackage-lock.json', $tester->getDisplay());
         self::assertStringContainsString('does not activate plugins or themes', $tester->getDisplay());
+        self::assertStringContainsString('local ZIP archives', $tester->getDisplay());
+        self::assertStringContainsString('premium-plugin.zip', $tester->getDisplay());
     }
 
     public function testRunningWithoutCommandShowsProjectOverview(): void
@@ -64,6 +66,7 @@ final class ApplicationTest extends TestCase
         self::assertStringContainsString('wpm install core [<constraint>]', $tester->getDisplay());
         self::assertStringContainsString('Examples:', $tester->getDisplay());
         self::assertStringContainsString('wpm install plugin akismet@^5.3', $tester->getDisplay());
+        self::assertStringContainsString('wpm install plugin ./downloads/premium-plugin.zip', $tester->getDisplay());
     }
 
     public function testCommandListIncludesUninstallDescription(): void

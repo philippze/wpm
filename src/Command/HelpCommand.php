@@ -29,7 +29,7 @@ final class HelpCommand extends SymfonyHelpCommand
             $output->writeln(<<<'HELP'
                 <info>WordPress Package Manager</info>
 
-                Manage WordPress core, plugins, and themes from Composer packages while keeping the classic WordPress file tree in web/.
+                Manage WordPress core, plugins, and themes from Composer packages or local ZIP archives while keeping the classic WordPress file tree in web/.
                 wpm manages files only: it does not activate plugins or themes and does not change the WordPress database.
 
                 <comment>Usage:</comment>
@@ -39,9 +39,10 @@ final class HelpCommand extends SymfonyHelpCommand
                   init                                      Create a wpackage.json manifest.
                   install core [<constraint>]              Install or adopt WordPress core.
                   install plugin|theme <name>[@<constraint>] [<name>...]
-                                                            Install one or more plugins or themes.
+                                                            Install Composer packages or local ZIP archives.
                   uninstall plugin|theme <name> [<name>...] Remove packages (not yet implemented).
                   update [core|plugin|theme [<name>...]]    Update managed packages within manifest constraints.
+                  update plugin|theme [<name>] <file.zip>   Install or replace a package from a ZIP archive.
                   help [<command>]                         Show this overview or detailed command help.
 
                 <comment>Project files:</comment>
@@ -55,9 +56,11 @@ final class HelpCommand extends SymfonyHelpCommand
                   wpm init
                   wpm install core
                   wpm install plugin akismet@^5.3
+                  wpm install plugin ./downloads/premium-plugin.zip
                   wpm install theme twentytwentyfive
                   wpm update
                   wpm update plugin akismet
+                  wpm update plugin premium-plugin ./downloads/premium-plugin.zip
                   wpm help install
 
                 Run <info>wpm help <command></info> for command-specific usage and options.

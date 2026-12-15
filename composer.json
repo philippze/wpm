@@ -7,7 +7,8 @@
         "symfony/console": "^7.2",
         "composer/semver": "^3.6",
         "symfony/process": "^7.2",
-        "symfony/filesystem": "^7.2"
+        "symfony/filesystem": "^7.2",
+        "ext-zip": "*"
     },
     "require-dev": {
         "phpunit/phpunit": "^11.0"

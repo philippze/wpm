@@ -15,6 +15,7 @@ use Wpm\Lock\LockFile;
 use Wpm\Package\PackageType;
 use Wpm\Service\CoreInstaller;
 use Wpm\Service\PackageInstaller;
+use Wpm\Service\ZipPackageInstaller;
 
 #[AsCommand(name: 'update', description: 'Update WordPress core, plugins, and themes.')]
 final class UpdateCommand extends Command
@@ -39,7 +40,9 @@ final class UpdateCommand extends Command
                   wpm update core
                   wpm update plugin <name> [<name>...]
                   wpm update theme <name> [<name>...]
+                  wpm update <file>.zip
 
+                Pass a local ZIP archive to install or replace a plugin or theme. An optional package name before the ZIP path is only a safety check against the ZIP directory name.
                 With no package type, all managed packages are updated. Local changes to package files require confirmation before they are overwritten; use --force to skip the confirmation.
                 WordPress files are under web/. A core update may require a separate WordPress database update.
 
@@ -48,6 +51,7 @@ final class UpdateCommand extends Command
                   wpm update core
                   wpm update plugin akismet
                   wpm update theme twentytwentyfive
+                  wpm update plugin my-plugin ./downloads/my-plugin.zip
                 HELP
             );
     }
@@ -58,7 +62,7 @@ final class UpdateCommand extends Command
         $names = $input->getArgument('names');
         $force = $input->getOption('force');
         $helper = $this->getHelper('question');
-        $confirmOverwrite = function (string $name, array $_differences, bool $_unverifiable) use ($helper, $input, $output): bool {
+        $confirmOverwrite = function (string $question) use ($helper, $input, $output): bool {
             if (!$input->isInteractive()) {
                 $output->writeln('Run interactively to confirm, or use --force to overwrite.');
 
@@ -68,9 +72,33 @@ final class UpdateCommand extends Command
             return $helper->ask(
                 $input,
                 $output,
-                new ConfirmationQuestion(sprintf('Overwrite %s? [y/N] ', $name), false)
+                new ConfirmationQuestion($question . ' [y/N] ', false)
             );
         };
+
+        if ($type !== null && str_ends_with(strtolower($type), '.zip')) {
+            if ($names !== []) {
+                $output->writeln('<error>Specify one ZIP archive. To verify the package name, use wpm update plugin|theme <name> <file>.zip.</error>');
+
+                return Command::FAILURE;
+            }
+
+            try {
+                $successful = (new ZipPackageInstaller($this->projectDir))->installDetectingType(
+                    [$type],
+                    null,
+                    $force,
+                    $confirmOverwrite,
+                    $output
+                );
+            } catch (\Throwable $exception) {
+                $output->writeln(sprintf('<error>%s</error>', $exception->getMessage()));
+
+                return Command::FAILURE;
+            }
+
+            return $successful ? Command::SUCCESS : Command::FAILURE;
+        }
 
         if ($type === 'core') {
             if ($names !== []) {
@@ -83,13 +111,48 @@ final class UpdateCommand extends Command
         }
 
         if ($type === 'plugin' || $type === 'theme') {
+            $archives = [];
+            $packageNames = [];
+            foreach ($names as $name) {
+                if (str_ends_with(strtolower($name), '.zip')) {
+                    $archives[] = $name;
+                } else {
+                    $packageNames[] = $name;
+                }
+            }
+
+            if ($archives !== []) {
+                if (count($archives) !== 1 || count($packageNames) > 1) {
+                    $output->writeln('<error>Specify one ZIP archive and at most one package name to verify it.</error>');
+
+                    return Command::FAILURE;
+                }
+
+                try {
+                    $successful = (new ZipPackageInstaller($this->projectDir))->install(
+                        PackageType::from($type),
+                        $archives,
+                        $packageNames[0] ?? null,
+                        $force,
+                        $confirmOverwrite,
+                        $output
+                    );
+                } catch (\Throwable $exception) {
+                    $output->writeln(sprintf('<error>%s</error>', $exception->getMessage()));
+
+                    return Command::FAILURE;
+                }
+
+                return $successful ? Command::SUCCESS : Command::FAILURE;
+            }
+
             return $this->updatePackages(PackageType::from($type), $names, $force, $confirmOverwrite, $output)
                 ? Command::SUCCESS
                 : Command::FAILURE;
         }
 
         if ($type !== null) {
-            $output->writeln('<error>Package type must be core, plugin, or theme.</error>');
+            $output->writeln('<error>Package type must be core, plugin, or theme, or the path to a ZIP archive.</error>');
 
             return Command::FAILURE;
         }

@@ -79,6 +79,27 @@ final class PackageInstaller
             return false;
         }
 
+        $lock = $this->lockFile->read();
+        $composerSpecifications = [];
+        foreach ($parsedSpecifications as [$name, $requestedConstraint]) {
+            $lockEntry = $lock[$type->manifestSection()][$name] ?? null;
+            if (is_array($lockEntry) && ($lockEntry['source'] ?? null) === 'zip') {
+                $output->writeln(sprintf(
+                    '<error>%s is managed from a ZIP file. Use wpm install %s <file.zip> to update it.</error>',
+                    $name,
+                    $type->value
+                ));
+                $successful = false;
+                continue;
+            }
+
+            $composerSpecifications[] = [$name, $requestedConstraint];
+        }
+        $parsedSpecifications = $composerSpecifications;
+        if ($parsedSpecifications === []) {
+            return false;
+        }
+
         try {
             $this->configureComposer($output);
         } catch (\Throwable $exception) {
@@ -172,14 +193,20 @@ final class PackageInstaller
         callable $confirmOverwrite,
         OutputInterface $output
     ): void {
-        $this->validateName($name);
+        $section = $type->manifestSection();
         if (!array_key_exists($name, $manifestPackages)) {
             throw new \RuntimeException(sprintf('%s is not managed by wpm.', $name));
         }
 
-        $section = $type->manifestSection();
         $lock = $this->lockFile->read();
         $lockEntry = $lock[$section][$name] ?? null;
+        if (is_array($lockEntry) && ($lockEntry['source'] ?? null) === 'zip') {
+            $this->reportZipPackage($type, $name, $lockEntry, $output);
+
+            return;
+        }
+
+        $this->validateName($name);
         $composerPackage = $type->composerNamespace() . '/' . $name;
         if (!is_array($lockEntry) || ($lockEntry['package'] ?? null) !== $composerPackage) {
             throw new \RuntimeException(sprintf('%s is not managed by wpm. Run wpm install %s %s first.', $name, $type->value, $name));
@@ -253,7 +280,7 @@ final class PackageInstaller
 
             if ($requiresOverwrite) {
                 $this->writeDifferences($name, $differences, $unverifiableManagedPackage, $output);
-                if (!$force && !$confirmOverwrite($name, $differences, $unverifiableManagedPackage)) {
+                if (!$force && !$confirmOverwrite(sprintf('Overwrite %s?', $name))) {
                     throw new \RuntimeException('Overwrite declined. Composer files have been restored.');
                 }
             }
@@ -264,6 +291,7 @@ final class PackageInstaller
             $this->writeGitIgnore($targetDir . DIRECTORY_SEPARATOR . '.gitignore');
             $checksums = $this->fileChecksums->collect($targetDir);
             $this->lockFile->updatePackage($section, $name, [
+                'source' => 'composer',
                 'package' => $composerPackage,
                 'version' => $version,
                 'composerVersion' => $composerVersion,
@@ -294,6 +322,15 @@ final class PackageInstaller
         $manifestPackages = $manifest->{$section};
         $constraint = $requestedConstraint ?? ($manifestPackages[$name] ?? '*');
         $this->validateConstraint($constraint);
+
+        $lockEntry = $this->lockFile->read()[$section][$name] ?? null;
+        if (is_array($lockEntry) && ($lockEntry['source'] ?? null) === 'zip') {
+            throw new \RuntimeException(sprintf(
+                '%s is managed from a ZIP file. Use wpm install %s <file.zip> to update it.',
+                $name,
+                $type->value
+            ));
+        }
 
         $webDir = rtrim($this->projectDir, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'web';
         $targetDir = $webDir . DIRECTORY_SEPARATOR . 'wp-content'
@@ -356,7 +393,7 @@ final class PackageInstaller
 
             if ($requiresOverwrite) {
                 $this->writeDifferences($name, $differences, $unverifiableManagedPackage, $output);
-                if (!$force && !$confirmOverwrite($name, $differences, $unverifiableManagedPackage)) {
+                if (!$force && !$confirmOverwrite(sprintf('Overwrite %s?', $name))) {
                     throw new \RuntimeException('Overwrite declined. Composer files have been restored.');
                 }
             }
@@ -378,6 +415,7 @@ final class PackageInstaller
                 : new Manifest($manifest->core, $manifest->plugins, $manifestPackages);
             $this->manifestFile->save($manifest);
             $this->lockFile->updatePackage($section, $name, [
+                'source' => 'composer',
                 'package' => $composerPackage,
                 'version' => $version,
                 'composerVersion' => $composerVersion,
@@ -404,6 +442,52 @@ final class PackageInstaller
         } finally {
             if (!$completed) {
                 $this->restoreComposerFiles($snapshot);
+            }
+        }
+    }
+
+    private function reportZipPackage(PackageType $type, string $name, array $lockEntry, OutputInterface $output): void
+    {
+        $output->writeln(sprintf('<comment>%s is installed from a ZIP file, skipped.</comment>', $name));
+        if (preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]*$/', $name) !== 1 || str_contains($name, '..')) {
+            $output->writeln('  Cannot check its files because the package directory name is invalid.');
+
+            return;
+        }
+
+        $targetDir = rtrim($this->projectDir, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'web'
+            . DIRECTORY_SEPARATOR . 'wp-content' . DIRECTORY_SEPARATOR . $type->contentDirectory()
+            . DIRECTORY_SEPARATOR . $name;
+        if (!is_dir($targetDir) || is_link($targetDir)) {
+            $output->writeln('  Package files are not present in the WordPress tree; ZIP updates are skipped.');
+
+            return;
+        }
+
+        $baseline = $lockEntry['checksums'] ?? null;
+        if (!is_array($baseline)) {
+            $output->writeln('  Local files cannot be checked because the lock entry has no checksums.');
+
+            return;
+        }
+
+        try {
+            $differences = $this->fileChecksums->differences($baseline, $this->fileChecksums->collect($targetDir));
+        } catch (\Throwable $exception) {
+            $output->writeln(sprintf('  Could not check ZIP package files: %s', $exception->getMessage()));
+
+            return;
+        }
+        if ($differences['modified'] === [] && $differences['missing'] === [] && $differences['added'] === []) {
+            $output->writeln('  ZIP package files match the lock-file checksums.');
+
+            return;
+        }
+
+        $output->writeln(sprintf('<comment>%s has local file changes:</comment>', $name));
+        foreach (['modified' => 'Modified', 'missing' => 'Missing', 'added' => 'Additional'] as $differenceType => $label) {
+            foreach ($differences[$differenceType] as $path) {
+                $output->writeln(sprintf('  %s: %s', $label, $path));
             }
         }
     }
