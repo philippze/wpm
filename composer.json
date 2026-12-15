@@ -2,6 +2,12 @@
     "name": "wpm/wordpress-package-manager",
     "description": "A package manager for WordPress core, plugins, and themes.",
     "type": "project",
+    "license": "MIT",
+    "authors": [
+        {
+            "name": "Philipp Zedler"
+        }
+    ],
     "require": {
         "php": ">=8.2",
         "symfony/console": "^7.2",
