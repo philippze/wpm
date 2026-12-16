@@ -7,6 +7,7 @@ namespace Wpm\Lock;
 final class LockFile
 {
     private const FILENAME = 'wpackage-lock.json';
+    public const SOURCE_FILES = 'files';
 
     public function __construct(private readonly string $projectDir)
     {
@@ -77,5 +78,10 @@ final class LockFile
         $lock[$section][$name] = $entry;
         ksort($lock[$section]);
         $this->write($lock);
+    }
+
+    public static function isFilesSource(mixed $entry): bool
+    {
+        return is_array($entry) && in_array($entry['source'] ?? null, [self::SOURCE_FILES, 'zip'], true);
     }
 }

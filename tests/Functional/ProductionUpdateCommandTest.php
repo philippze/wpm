@@ -194,7 +194,7 @@ final class ProductionUpdateCommandTest extends TestCase
         $localTester = $this->runCommand(['command' => 'update', 'type' => 'plugin', 'names' => ['premium-plugin']]);
 
         self::assertSame(Command::SUCCESS, $localTester->getStatusCode(), $localTester->getDisplay());
-        self::assertStringContainsString('installed from a ZIP file, skipped', $localTester->getDisplay());
+        self::assertStringContainsString('managed as local files, skipped', $localTester->getDisplay());
         self::assertSame('', file_get_contents($this->sshLog));
     }
 

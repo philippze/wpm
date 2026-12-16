@@ -37,6 +37,7 @@ final class HelpCommand extends SymfonyHelpCommand
 
                 <comment>Available commands:</comment>
                   init                                      Create a manifest and require wp-cli through Composer.
+                  import plugin|theme <name> [<name>...]    Register existing package directories with wpm.
                   install core [<constraint>]              Install or adopt WordPress core.
                   install plugin|theme <name>[@<constraint>] [<name>...]
                                                             Install Composer packages or local ZIP archives.
@@ -60,6 +61,7 @@ final class HelpCommand extends SymfonyHelpCommand
 
                 <comment>Examples:</comment>
                   wpm init
+                  wpm import plugin updraftplus
                   wpm install core
                   wpm install plugin akismet@^5.3
                   wpm install plugin ./downloads/premium-plugin.zip

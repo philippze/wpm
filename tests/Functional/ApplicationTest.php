@@ -19,6 +19,7 @@ final class ApplicationTest extends TestCase
 
         self::assertSame(Command::SUCCESS, $status);
         self::assertStringContainsString('init', $tester->getDisplay());
+        self::assertStringContainsString('import', $tester->getDisplay());
         self::assertStringContainsString('install', $tester->getDisplay());
         self::assertStringContainsString('uninstall', $tester->getDisplay());
         self::assertStringContainsString('update', $tester->getDisplay());
@@ -33,6 +34,7 @@ final class ApplicationTest extends TestCase
         self::assertSame(Command::SUCCESS, $status);
         self::assertStringContainsString('WordPress Package Manager', $tester->getDisplay());
         self::assertStringContainsString('install plugin|theme <name>[@<constraint>]', $tester->getDisplay());
+        self::assertStringContainsString('import plugin|theme <name>', $tester->getDisplay());
         self::assertStringContainsString('wpackage-lock.json', $tester->getDisplay());
         self::assertStringContainsString('does not activate plugins or themes', $tester->getDisplay());
         self::assertStringContainsString('local ZIP archives', $tester->getDisplay());

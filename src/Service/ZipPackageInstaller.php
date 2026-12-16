@@ -168,9 +168,9 @@ final class ZipPackageInstaller
 
             $lock = $this->lockFile->read();
             $lockEntry = $lock[$section][$name] ?? null;
-            if (is_array($lockEntry) && ($lockEntry['source'] ?? null) !== 'zip') {
+            if (is_array($lockEntry) && !LockFile::isFilesSource($lockEntry)) {
                 throw new \RuntimeException(sprintf(
-                    '%s is already managed by another source. Switching between Composer and ZIP sources is not supported.',
+                    '%s is already managed by another source. Switching between Composer and file-based sources is not supported.',
                     $name
                 ));
             }
@@ -250,7 +250,7 @@ final class ZipPackageInstaller
             $manifest = $manifest->withPackages($section, $manifestPackages);
             $this->manifestFile->save($manifest);
             $this->lockFile->updatePackage($section, $name, [
-                'source' => 'zip',
+                'source' => LockFile::SOURCE_FILES,
                 'version' => $version,
                 'hash' => $this->fileChecksums->hash($targetDir),
             ]);

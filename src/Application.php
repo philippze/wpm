@@ -6,6 +6,7 @@ namespace Wpm;
 
 use Symfony\Component\Console\Application as BaseApplication;
 use Wpm\Command\HelpCommand;
+use Wpm\Command\ImportCommand;
 use Wpm\Command\InitCommand;
 use Wpm\Command\InstallCommand;
 use Wpm\Command\UninstallCommand;
@@ -20,6 +21,7 @@ final class Application extends BaseApplication
         parent::__construct('WordPress Package Manager', self::VERSION);
 
         $this->addCommand(new InitCommand($projectDir ?? (getcwd() ?: '.')));
+        $this->addCommand(new ImportCommand($projectDir ?? (getcwd() ?: '.')));
         $this->addCommand(new InstallCommand($projectDir ?? (getcwd() ?: '.')));
         $this->addCommand(new UninstallCommand());
         $this->addCommand(new UpdateCommand($projectDir ?? (getcwd() ?: '.')));

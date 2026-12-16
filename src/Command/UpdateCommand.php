@@ -46,7 +46,7 @@ final class UpdateCommand extends Command
 
                 Pass a local ZIP archive to install or replace a plugin or theme. An optional package name before the ZIP path is only a safety check against the ZIP directory name.
                 With no package type, all managed packages are updated. Local changes to package files require confirmation before they are overwritten; use --force to skip the confirmation.
-                ZIP-managed plugins and themes are updated from production automatically when production.ssh is configured.
+                File-managed plugins and themes are updated from production automatically when production.ssh is configured.
                 WordPress files are under web/. A core update may require a separate WordPress database update.
 
                 Examples:
@@ -270,7 +270,7 @@ final class UpdateCommand extends Command
                 $selectedNames = $type !== null && $names !== [] ? $names : array_keys($manifestPackages);
                 foreach ($selectedNames as $name) {
                     $entry = $lock[$section][$name] ?? null;
-                    if (!array_key_exists($name, $manifestPackages) || !is_array($entry) || ($entry['source'] ?? null) !== 'zip') {
+                    if (!array_key_exists($name, $manifestPackages) || !LockFile::isFilesSource($entry)) {
                         continue;
                     }
                     $packages[] = [

@@ -83,9 +83,9 @@ final class PackageInstaller
         $composerSpecifications = [];
         foreach ($parsedSpecifications as [$name, $requestedConstraint]) {
             $lockEntry = $lock[$type->manifestSection()][$name] ?? null;
-            if (is_array($lockEntry) && ($lockEntry['source'] ?? null) === 'zip') {
+            if (LockFile::isFilesSource($lockEntry)) {
                 $output->writeln(sprintf(
-                    '<error>%s is managed from a ZIP file. Use wpm install %s <file.zip> to update it.</error>',
+                    '<error>%s is managed as local files. Use wpm install %s <file.zip> to update it.</error>',
                     $name,
                     $type->value
                 ));
@@ -202,7 +202,7 @@ final class PackageInstaller
 
         $lock = $this->lockFile->read();
         $lockEntry = $lock[$section][$name] ?? null;
-        if (is_array($lockEntry) && ($lockEntry['source'] ?? null) === 'zip') {
+        if (LockFile::isFilesSource($lockEntry)) {
             if (!$skipZipPackages) {
                 $this->reportZipPackage($type, $name, $lockEntry, $output);
             }
@@ -326,9 +326,9 @@ final class PackageInstaller
         $this->validateConstraint($constraint);
 
         $lockEntry = $this->lockFile->read()[$section][$name] ?? null;
-        if (is_array($lockEntry) && ($lockEntry['source'] ?? null) === 'zip') {
+        if (LockFile::isFilesSource($lockEntry)) {
             throw new \RuntimeException(sprintf(
-                '%s is managed from a ZIP file. Use wpm install %s <file.zip> to update it.',
+                '%s is managed as local files. Use wpm install %s <file.zip> to update it.',
                 $name,
                 $type->value
             ));
@@ -444,7 +444,7 @@ final class PackageInstaller
 
     private function reportZipPackage(PackageType $type, string $name, array $lockEntry, OutputInterface $output): void
     {
-        $output->writeln(sprintf('<comment>%s is installed from a ZIP file, skipped.</comment>', $name));
+        $output->writeln(sprintf('<comment>%s is managed as local files, skipped.</comment>', $name));
         if (preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]*$/', $name) !== 1 || str_contains($name, '..')) {
             $output->writeln('  Cannot check its files because the package directory name is invalid.');
 
@@ -455,7 +455,7 @@ final class PackageInstaller
             . DIRECTORY_SEPARATOR . 'wp-content' . DIRECTORY_SEPARATOR . $type->contentDirectory()
             . DIRECTORY_SEPARATOR . $name;
         if (!is_dir($targetDir) || is_link($targetDir)) {
-            $output->writeln('  Package files are not present in the WordPress tree; ZIP updates are skipped.');
+            $output->writeln('  Package files are not present in the WordPress tree; file-based updates are skipped.');
 
             return;
         }
@@ -470,17 +470,17 @@ final class PackageInstaller
         try {
             $hasLocalChanges = $baseline !== $this->fileChecksums->hash($targetDir);
         } catch (\Throwable $exception) {
-            $output->writeln(sprintf('  Could not check ZIP package files: %s', $exception->getMessage()));
+            $output->writeln(sprintf('  Could not check package files: %s', $exception->getMessage()));
 
             return;
         }
         if (!$hasLocalChanges) {
-            $output->writeln('  ZIP package files match the lock-file hash.');
+            $output->writeln('  Package files match the lock-file hash.');
 
             return;
         }
 
-        $output->writeln(sprintf('<comment>%s: installed from a ZIP file, skipped (files changed locally).</comment>', $name));
+        $output->writeln(sprintf('<comment>%s: file-managed package skipped (files changed locally).</comment>', $name));
     }
 
     private function configureComposer(OutputInterface $output): void

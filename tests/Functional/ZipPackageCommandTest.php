@@ -67,7 +67,7 @@ final class ZipPackageCommandTest extends TestCase
         $manifest = json_decode((string) file_get_contents($this->projectDir . '/wpackage.json'), true, 512, JSON_THROW_ON_ERROR);
         self::assertSame('*', $manifest['plugins']['my-plugin']);
         $lock = json_decode((string) file_get_contents($this->projectDir . '/wpackage-lock.json'), true, 512, JSON_THROW_ON_ERROR);
-        self::assertSame('zip', $lock['plugins']['my-plugin']['source']);
+        self::assertSame('files', $lock['plugins']['my-plugin']['source']);
         self::assertSame('1.2.3', $lock['plugins']['my-plugin']['version']);
         self::assertStringStartsWith('sha256:', $lock['plugins']['my-plugin']['hash']);
         self::assertArrayNotHasKey('checksums', $lock['plugins']['my-plugin']);
@@ -135,7 +135,7 @@ final class ZipPackageCommandTest extends TestCase
         self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
         self::assertStringContainsString('Adopted plugin my-plugin (1.2.3)', $tester->getDisplay());
         self::assertFileDoesNotExist($this->composerLog);
-        self::assertSame('zip', json_decode((string) file_get_contents($this->projectDir . '/wpackage-lock.json'), true, 512, JSON_THROW_ON_ERROR)['plugins']['my-plugin']['source']);
+        self::assertSame('files', json_decode((string) file_get_contents($this->projectDir . '/wpackage-lock.json'), true, 512, JSON_THROW_ON_ERROR)['plugins']['my-plugin']['source']);
     }
 
     public function testUpdateZipCanCheckExpectedNameAndSynchronizesFiles(): void
@@ -227,7 +227,7 @@ final class ZipPackageCommandTest extends TestCase
         $tester = $this->runCommand(['command' => 'update', 'type' => 'plugin', 'names' => ['my-plugin']]);
 
         self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
-        self::assertStringContainsString('installed from a ZIP file, skipped', $tester->getDisplay());
+        self::assertStringContainsString('managed as local files, skipped', $tester->getDisplay());
         self::assertStringContainsString('skipped (files changed locally)', $tester->getDisplay());
         self::assertStringNotContainsString('Modified:', $tester->getDisplay());
         self::assertSame('edited by developer', file_get_contents($this->projectDir . '/web/wp-content/plugins/my-plugin/my-plugin.php'));
@@ -285,7 +285,7 @@ final class ZipPackageCommandTest extends TestCase
         $tester = $this->runCommand(['command' => 'install', 'type' => 'plugin', 'names' => ['my-plugin']]);
 
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
-        self::assertStringContainsString('managed from a ZIP file', $tester->getDisplay());
+        self::assertStringContainsString('managed as local files', $tester->getDisplay());
         self::assertFileDoesNotExist($this->projectDir . '/composer.json');
         self::assertFileDoesNotExist($this->composerLog);
     }
@@ -302,7 +302,7 @@ final class ZipPackageCommandTest extends TestCase
         $tester = $this->runCommand(['command' => 'install', 'type' => 'plugin', 'names' => [$zip]]);
 
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
-        self::assertStringContainsString('Switching between Composer and ZIP sources is not supported.', $tester->getDisplay());
+        self::assertStringContainsString('Switching between Composer and file-based sources is not supported.', $tester->getDisplay());
         self::assertSame($composerVersion, json_decode((string) file_get_contents($this->projectDir . '/wpackage-lock.json'), true, 512, JSON_THROW_ON_ERROR)['plugins']['akismet']['version']);
     }
 
