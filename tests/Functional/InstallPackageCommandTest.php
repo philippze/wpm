@@ -83,11 +83,11 @@ final class InstallPackageCommandTest extends TestCase
         );
     }
 
-    public function testPreservesSiteUrlWhenInstallingPlugin(): void
+    public function testPreservesProductionConfigurationWhenInstallingPlugin(): void
     {
         file_put_contents(
             $this->projectDir . '/wpackage.json',
-            "{\n    \"siteurl\": \"https://www.example.com\",\n    \"core\": \"*\",\n    \"plugins\": {},\n    \"themes\": {}\n}\n"
+            "{\n    \"production\": {\n        \"siteurl\": \"https://www.example.com\",\n        \"ssh\": \"deploy@example.com:/var/www/site\",\n        \"composer\": \"/home/www/bin/composer\"\n    },\n    \"core\": \"*\",\n    \"plugins\": {},\n    \"themes\": {}\n}\n"
         );
         $tester = $this->createApplicationTester();
 
@@ -95,7 +95,9 @@ final class InstallPackageCommandTest extends TestCase
 
         self::assertSame(Command::SUCCESS, $status, $tester->getDisplay());
         $manifest = json_decode((string) file_get_contents($this->projectDir . '/wpackage.json'), true, 512, JSON_THROW_ON_ERROR);
-        self::assertSame('https://www.example.com', $manifest['siteurl']);
+        self::assertSame('https://www.example.com', $manifest['production']['siteurl']);
+        self::assertSame('deploy@example.com:/var/www/site', $manifest['production']['ssh']);
+        self::assertSame('/home/www/bin/composer', $manifest['production']['composer']);
         self::assertArrayHasKey('akismet', $manifest['plugins']);
     }
 

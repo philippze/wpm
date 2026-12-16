@@ -6,6 +6,7 @@ namespace Wpm\Tests\Unit\Manifest;
 
 use PHPUnit\Framework\TestCase;
 use Wpm\Manifest\Manifest;
+use Wpm\Manifest\Production;
 
 final class ManifestTest extends TestCase
 {
@@ -29,35 +30,55 @@ final class ManifestTest extends TestCase
         );
     }
 
-    public function testSerializesSiteUrlBeforeOtherFieldsAndPreservesItInWithers(): void
+    public function testSerializesProductionBeforeOtherFieldsAndPreservesItInWithers(): void
     {
-        $manifest = new Manifest('^6.9', ['akismet' => '^5.3'], [], 'https://www.example.com/');
+        $production = new Production('https://www.example.com/', 'deploy@example.com:/var/www/site/', '/usr/local/bin/composer');
+        $manifest = new Manifest('^6.9', ['akismet' => '^5.3'], [], $production);
 
         self::assertSame(
-            "{\n    \"siteurl\": \"https://www.example.com\",\n    \"core\": \"^6.9\",\n    \"plugins\": {\n        \"akismet\": \"^5.3\"\n    },\n    \"themes\": {}\n}\n",
+            "{\n    \"production\": {\n        \"siteurl\": \"https://www.example.com\",\n        \"ssh\": \"deploy@example.com:/var/www/site\",\n        \"composer\": \"/usr/local/bin/composer\"\n    },\n    \"core\": \"^6.9\",\n    \"plugins\": {\n        \"akismet\": \"^5.3\"\n    },\n    \"themes\": {}\n}\n",
             $manifest->toJson()
         );
-        self::assertSame('https://www.example.com', $manifest->withCore('^7.0')->siteurl);
-        self::assertSame('https://www.example.com', $manifest->withPackages('themes', ['my-theme' => '*'])->siteurl);
+        self::assertSame($production, $manifest->withCore('^7.0')->production);
+        self::assertSame($production, $manifest->withPackages('themes', ['my-theme' => '*'])->production);
     }
 
-    public function testFromArrayValidatesSiteUrl(): void
+    public function testFromArrayValidatesProductionConfiguration(): void
     {
         $manifest = Manifest::fromArray([
             'core' => '*',
             'plugins' => [],
             'themes' => [],
-            'siteurl' => 'https://www.example.com/',
+            'production' => [
+                'siteurl' => 'https://www.example.com/',
+                'ssh' => 'deploy@example.com:/var/www/site/',
+                'composer' => '/usr/local/bin/composer',
+            ],
         ]);
 
-        self::assertSame('https://www.example.com', $manifest->siteurl);
+        self::assertSame('https://www.example.com', $manifest->production?->siteurl);
+        self::assertSame('deploy@example.com:/var/www/site', $manifest->production?->ssh);
+        self::assertSame('/usr/local/bin/composer', $manifest->production?->composer);
 
         $this->expectException(\InvalidArgumentException::class);
         Manifest::fromArray([
             'core' => '*',
             'plugins' => [],
             'themes' => [],
-            'siteurl' => 'ftp://www.example.com',
+            'production' => ['unknown' => 'value'],
+        ]);
+    }
+
+    public function testRejectsLegacyTopLevelSiteUrl(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('move it to production.siteurl');
+
+        Manifest::fromArray([
+            'siteurl' => 'https://www.example.com',
+            'core' => '*',
+            'plugins' => [],
+            'themes' => [],
         ]);
     }
 }

@@ -56,7 +56,7 @@ final class InitCommandTest extends TestCase
             "<?php\n\$wp_version = '6.9.1';\n"
         );
         $tester = $this->createApplicationTester();
-        $tester->setInputs(['', '']);
+        $tester->setInputs(['', '', '', '']);
 
         $status = $tester->run(['command' => 'init'], ['decorated' => false]);
 
@@ -69,7 +69,7 @@ final class InitCommandTest extends TestCase
     public function testPromptShowsHintAndWildcardDefault(): void
     {
         $tester = $this->createApplicationTester();
-        $tester->setInputs(['', '']);
+        $tester->setInputs(['', '', '', '']);
 
         $status = $tester->run(['command' => 'init'], ['decorated' => false]);
 
@@ -86,7 +86,7 @@ final class InitCommandTest extends TestCase
     public function testAcceptsCustomConstraintAndRetriesInvalidInput(): void
     {
         $tester = $this->createApplicationTester();
-        $tester->setInputs(['not a constraint', '^6.7', '']);
+        $tester->setInputs(['not a constraint', '^6.7', '', '', '']);
 
         $status = $tester->run(['command' => 'init'], ['decorated' => false]);
 
@@ -98,13 +98,15 @@ final class InitCommandTest extends TestCase
     public function testPromptsForSiteUrlAndRetriesInvalidInput(): void
     {
         $tester = $this->createApplicationTester();
-        $tester->setInputs(['', 'https://example.com?preview=1', 'https://www.example.com/']);
+        $tester->setInputs(['', 'https://example.com?preview=1', 'https://www.example.com/', '', '']);
 
         $status = $tester->run(['command' => 'init'], ['decorated' => false]);
 
         self::assertSame(Command::SUCCESS, $status, $tester->getDisplay());
         self::assertStringContainsString('without credentials, query, or fragment', $tester->getDisplay());
         self::assertStringContainsString('"siteurl": "https://www.example.com"', file_get_contents($this->projectDir . '/wpackage.json'));
+        self::assertStringContainsString('Production SSH location, e.g. user@host:/var/www/mysite (leave blank to skip): ', $tester->getDisplay());
+        self::assertStringContainsString('Composer file path on the production server (leave blank to skip): ', $tester->getDisplay());
     }
 
     public function testAcceptsSiteUrlOptionWithYesAndRejectsInvalidOption(): void
@@ -117,7 +119,8 @@ final class InitCommandTest extends TestCase
         );
 
         self::assertSame(Command::SUCCESS, $status, $tester->getDisplay());
-        self::assertStringContainsString('"siteurl": "https://www.example.com"', file_get_contents($this->projectDir . '/wpackage.json'));
+        $manifest = json_decode((string) file_get_contents($this->projectDir . '/wpackage.json'), true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame('https://www.example.com', $manifest['production']['siteurl']);
 
         unlink($this->projectDir . '/wpackage.json');
         $invalidTester = $this->createApplicationTester();
@@ -128,6 +131,56 @@ final class InitCommandTest extends TestCase
 
         self::assertSame(Command::FAILURE, $invalidStatus);
         self::assertStringContainsString('HTTP or HTTPS URL', $invalidTester->getDisplay());
+        self::assertFileDoesNotExist($this->projectDir . '/wpackage.json');
+    }
+
+    public function testAcceptsProductionOptionsWithoutInteraction(): void
+    {
+        $tester = $this->createApplicationTester();
+
+        $status = $tester->run(
+            [
+                'command' => 'init',
+                '-y' => true,
+                '--siteurl' => 'https://www.example.com/',
+                '--production-ssh' => 'deploy@example.com:/var/www/site/',
+                '--production-composer' => '/home/www/bin/composer',
+            ],
+            ['decorated' => false]
+        );
+
+        self::assertSame(Command::SUCCESS, $status, $tester->getDisplay());
+        $manifest = json_decode((string) file_get_contents($this->projectDir . '/wpackage.json'), true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame([
+            'siteurl' => 'https://www.example.com',
+            'ssh' => 'deploy@example.com:/var/www/site',
+            'composer' => '/home/www/bin/composer',
+        ], $manifest['production']);
+    }
+
+    public function testRetriesInvalidProductionSshInput(): void
+    {
+        $tester = $this->createApplicationTester();
+        $tester->setInputs(['', '', 'user@host:2222:/var/www/site', 'user@host:/var/www/site/', '']);
+
+        $status = $tester->run(['command' => 'init'], ['decorated' => false]);
+
+        self::assertSame(Command::SUCCESS, $status, $tester->getDisplay());
+        self::assertStringContainsString('must use [user@]host:/absolute/path without ports', $tester->getDisplay());
+        self::assertStringContainsString('"ssh": "user@host:/var/www/site"', file_get_contents($this->projectDir . '/wpackage.json'));
+    }
+
+    public function testRejectsInvalidProductionComposerOption(): void
+    {
+        $tester = $this->createApplicationTester();
+
+        $status = $tester->run(
+            ['command' => 'init', '-y' => true, '--production-composer' => 'composer'],
+            ['decorated' => false]
+        );
+
+        self::assertSame(Command::FAILURE, $status);
+        self::assertStringContainsString('absolute file path', $tester->getDisplay());
         self::assertFileDoesNotExist($this->projectDir . '/wpackage.json');
     }
 

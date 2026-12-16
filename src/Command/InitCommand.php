@@ -15,6 +15,9 @@ use Symfony\Component\Console\Helper\QuestionHelper;
 use Wpm\Environment\WordPressDetector;
 use Wpm\Manifest\Manifest;
 use Wpm\Manifest\ManifestFile;
+use Wpm\Manifest\Production;
+use Wpm\Manifest\ServerPath;
+use Wpm\Manifest\SshLocation;
 use Wpm\Manifest\SiteUrl;
 
 #[AsCommand(name: 'init', description: 'Initialize a wpm project.')]
@@ -36,18 +39,21 @@ final class InitCommand extends Command
     {
         $this
             ->addOption('yes', 'y', InputOption::VALUE_NONE, 'Use the suggested core version constraint without asking.')
-            ->addOption('siteurl', null, InputOption::VALUE_REQUIRED, 'Set the production site URL (WP_SITEURL).')
+            ->addOption('siteurl', null, InputOption::VALUE_REQUIRED, 'Set production.siteurl (WP_SITEURL).')
+            ->addOption('production-ssh', null, InputOption::VALUE_REQUIRED, 'Set the production SSH location ([user@]host:/absolute/path).')
+            ->addOption('production-composer', null, InputOption::VALUE_REQUIRED, 'Set the Composer file path on the production server.')
             ->setHelp(<<<'HELP'
                 Creates a wpackage.json manifest in the project root. This command does not install WordPress or any packages.
 
                 If WordPress is already present in web/, its version is used to suggest a Composer constraint. Otherwise, the default is *.
-                In interactive mode, wpm also asks for the production site URL (WP_SITEURL). Use --siteurl to provide it directly.
-                Use --yes to accept the suggested constraint without prompts; without --siteurl, no siteurl is written.
+                In interactive mode, wpm also asks for optional production settings. Use --siteurl, --production-ssh, and --production-composer to provide them directly.
+                Use --yes to accept the suggested constraint without prompts; without production settings, no production object is written.
 
                 Examples:
                   wpm init
                   wpm init --yes
                   wpm init --siteurl=https://www.example.com
+                  wpm init --production-ssh=user@host:/var/www/mysite --production-composer=/usr/local/bin/composer
                 HELP
             );
     }
@@ -83,42 +89,41 @@ final class InitCommand extends Command
             $constraint = $helper->ask($input, $output, $question);
         }
 
-        $siteurlOption = $input->getOption('siteurl');
-        if ($siteurlOption !== null) {
-            try {
-                $siteurl = SiteUrl::normalize((string) $siteurlOption);
-            } catch (\InvalidArgumentException $exception) {
-                $output->writeln('<error>' . $exception->getMessage() . '</error>');
+        try {
+            $siteurl = $this->askOptionalValue(
+                $input,
+                $output,
+                'siteurl',
+                'Production site URL (WP_SITEURL), e.g. https://www.example.com (leave blank to skip): ',
+                static fn (string $value): string => SiteUrl::normalize($value)
+            );
+            $ssh = $this->askOptionalValue(
+                $input,
+                $output,
+                'production-ssh',
+                'Production SSH location, e.g. user@host:/var/www/mysite (leave blank to skip): ',
+                static fn (string $value): string => SshLocation::normalize($value)
+            );
+            $composer = $this->askOptionalValue(
+                $input,
+                $output,
+                'production-composer',
+                'Composer file path on the production server (leave blank to skip): ',
+                static fn (string $value): string => ServerPath::normalize($value)
+            );
+        } catch (\InvalidArgumentException $exception) {
+            $output->writeln('<error>' . $exception->getMessage() . '</error>');
 
-                return Command::FAILURE;
-            }
-        } elseif ($input->getOption('yes') || !$input->isInteractive()) {
-            $siteurl = null;
-            $output->writeln('No production site URL set. Add "siteurl" to wpackage.json when one is available.');
-        } else {
-            $question = new Question('Production site URL (WP_SITEURL), e.g. https://www.example.com (leave blank to skip): ');
-            $question->setValidator(static function (mixed $answer): ?string {
-                $answer = trim((string) $answer);
+            return Command::FAILURE;
+        }
 
-                return $answer === '' ? null : SiteUrl::normalize($answer);
-            });
-
-            /** @var QuestionHelper $helper */
-            $helper = $this->getHelper('question');
-            try {
-                $siteurl = $helper->ask($input, $output, $question);
-            } catch (\InvalidArgumentException $exception) {
-                $output->writeln('<error>' . $exception->getMessage() . '</error>');
-
-                return Command::FAILURE;
-            }
-            if ($siteurl === null) {
-                $output->writeln('No production site URL set. Add "siteurl" to wpackage.json when one is available.');
-            }
+        $production = new Production($siteurl, $ssh, $composer);
+        if ($production->siteurl === null) {
+            $output->writeln('No production site URL set. Add "production.siteurl" to wpackage.json when one is available.');
         }
 
         try {
-            $this->manifestFile->write(new Manifest($constraint, [], [], $siteurl));
+            $this->manifestFile->write(new Manifest($constraint, [], [], $production));
         } catch (\RuntimeException $exception) {
             $output->writeln('<error>' . $exception->getMessage() . '</error>');
 
@@ -144,5 +149,34 @@ final class InitCommand extends Command
         }
 
         return $constraint;
+    }
+
+    private function askOptionalValue(
+        InputInterface $input,
+        OutputInterface $output,
+        string $option,
+        string $questionText,
+        callable $normalize
+    ): ?string {
+        $value = $input->getOption($option);
+        if ($value !== null) {
+            return $normalize((string) $value);
+        }
+
+        if ($input->getOption('yes') || !$input->isInteractive()) {
+            return null;
+        }
+
+        $question = new Question($questionText);
+        $question->setValidator(static function (mixed $answer) use ($normalize): ?string {
+            $answer = trim((string) $answer);
+
+            return $answer === '' ? null : $normalize($answer);
+        });
+
+        /** @var QuestionHelper $helper */
+        $helper = $this->getHelper('question');
+
+        return $helper->ask($input, $output, $question);
     }
 }
