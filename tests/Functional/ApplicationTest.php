@@ -23,6 +23,7 @@ final class ApplicationTest extends TestCase
         self::assertStringContainsString('install', $tester->getDisplay());
         self::assertStringContainsString('uninstall', $tester->getDisplay());
         self::assertStringContainsString('update', $tester->getDisplay());
+        self::assertStringContainsString('wp', $tester->getDisplay());
     }
 
     public function testHelpWithoutCommandShowsProjectOverview(): void
@@ -36,6 +37,7 @@ final class ApplicationTest extends TestCase
         self::assertStringContainsString('install plugin|theme <name>[@<constraint>]', $tester->getDisplay());
         self::assertStringContainsString('import plugin|theme <name>', $tester->getDisplay());
         self::assertStringContainsString('wpackage-lock.json', $tester->getDisplay());
+        self::assertStringContainsString('wpm wp plugin list', $tester->getDisplay());
         self::assertStringContainsString('does not activate plugins or themes', $tester->getDisplay());
         self::assertStringContainsString('local ZIP archives', $tester->getDisplay());
         self::assertStringContainsString('premium-plugin.zip', $tester->getDisplay());
@@ -74,6 +76,21 @@ final class ApplicationTest extends TestCase
         self::assertStringContainsString('Examples:', $tester->getDisplay());
         self::assertStringContainsString('wpm install plugin akismet@^5.3', $tester->getDisplay());
         self::assertStringContainsString('wpm install plugin ./downloads/premium-plugin.zip', $tester->getDisplay());
+    }
+
+    public function testHelpShowsWpCliUsage(): void
+    {
+        $tester = $this->createApplicationTester();
+
+        $status = $tester->run(
+            ['command' => 'help', 'command_name' => 'wp'],
+            ['decorated' => false]
+        );
+
+        self::assertSame(Command::SUCCESS, $status);
+        self::assertStringContainsString('wpm wp <wp-cli arguments...>', $tester->getDisplay());
+        self::assertStringContainsString('--path=web by default', $tester->getDisplay());
+        self::assertStringContainsString('Place wp-cli.yml in the project directory', $tester->getDisplay());
     }
 
     public function testCommandListIncludesUninstallDescription(): void

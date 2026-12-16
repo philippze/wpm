@@ -44,6 +44,7 @@ final class HelpCommand extends SymfonyHelpCommand
                   uninstall plugin|theme <name> [<name>...] Remove packages (not yet implemented).
                   update [core|plugin|theme [<name>...]]    Update managed packages within manifest constraints.
                   update plugin|theme [<name>] <file.zip>   Install or replace a package from a ZIP archive.
+                  wp <wp-cli arguments...>                  Run wp-cli from the project directory using web/ by default.
                   help [<command>]                         Show this overview or detailed command help.
 
                 <comment>Project files:</comment>
@@ -69,6 +70,7 @@ final class HelpCommand extends SymfonyHelpCommand
                   wpm update
                   wpm update plugin akismet
                   wpm update plugin premium-plugin ./downloads/premium-plugin.zip
+                  wpm wp plugin list
                   wpm help install
 
                 Run <info>wpm help <command></info> for command-specific usage and options.
