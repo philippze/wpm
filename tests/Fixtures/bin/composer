@@ -115,7 +115,7 @@ if (!str_starts_with($vendorDir, '/')) {
 $packagesToInstall = [];
 if ($command === 'install') {
     foreach ($composerJson['require'] as $requiredPackage => $_requiredConstraint) {
-        if ($requiredPackage === 'roots/wordpress-no-content' || str_starts_with($requiredPackage, 'wp-plugin/') || str_starts_with($requiredPackage, 'wp-theme/')) {
+        if ($requiredPackage === 'roots/wordpress-no-content' || str_starts_with($requiredPackage, 'wp-plugin/') || str_starts_with($requiredPackage, 'wp-theme/') || str_starts_with($requiredPackage, 'wp-cli/')) {
             $packagesToInstall[] = $requiredPackage;
         }
     }
@@ -140,6 +140,16 @@ foreach ($packagesToInstall as $installPackage) {
         static fn (array $lockedPackage): bool => ($lockedPackage['name'] ?? null) !== $installPackage
     ));
     $lock['packages'][] = ['name' => $installPackage, 'version' => $version, 'type' => 'wordpress-plugin'];
+
+    if ($installPackage === 'wp-cli/wp-cli-bundle') {
+        $wpBinary = rtrim($vendorDir, '/') . '/bin/wp';
+        if (!is_dir(dirname($wpBinary))) {
+            mkdir(dirname($wpBinary), 0777, true);
+        }
+        file_put_contents($wpBinary, "#!/bin/sh\nexit 0\n");
+        chmod($wpBinary, 0755);
+        continue;
+    }
 
     if ($installPackage === 'roots/wordpress-no-content') {
         $packageDir = rtrim($vendorDir, '/') . '/roots/wordpress-no-content';

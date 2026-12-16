@@ -1,0 +1,21 @@
+#!/bin/sh
+
+if [ "$1" != "-o" ] || [ "$2" != "BatchMode=yes" ]; then
+    printf '%s\n' 'Unexpected fake SSH options.' >&2
+    exit 2
+fi
+shift 2
+host=$1
+shift
+remote_command=$1
+
+if [ -n "${WPM_FAKE_SSH_LOG:-}" ]; then
+    printf '%s\t%s\n' "$host" "$remote_command" >> "$WPM_FAKE_SSH_LOG"
+fi
+
+if [ "${WPM_FAKE_SSH_FAIL:-0}" = "1" ]; then
+    printf '%s\n' 'Simulated SSH failure.' >&2
+    exit 255
+fi
+
+exec /bin/sh -c "$remote_command"

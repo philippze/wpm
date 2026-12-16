@@ -7,31 +7,38 @@ namespace Wpm\Tests\Functional;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\ApplicationTester;
+use Symfony\Component\Filesystem\Filesystem;
 use Wpm\Application;
 
 final class InitCommandTest extends TestCase
 {
     private string $projectDir;
+    private string $composerLog;
+    private array $originalEnvironment = [];
 
     protected function setUp(): void
     {
         $this->projectDir = sys_get_temp_dir() . '/wpm-init-' . bin2hex(random_bytes(8));
         mkdir($this->projectDir);
+        $this->composerLog = $this->projectDir . '/composer.log';
+        $this->setEnvironment('WPM_COMPOSER', dirname(__DIR__) . '/Fixtures/bin/composer');
+        $this->setEnvironment('WPM_FAKE_COMPOSER_LOG', $this->composerLog);
+        $this->setEnvironment('WPM_FAKE_COMPOSER_FAIL', '0');
     }
 
     protected function tearDown(): void
     {
-        if (is_file($this->projectDir . '/wpackage.json')) {
-            unlink($this->projectDir . '/wpackage.json');
+        (new Filesystem())->remove($this->projectDir);
+        foreach ($this->originalEnvironment as $name => $value) {
+            if ($value === false) {
+                putenv($name);
+                unset($_ENV[$name], $_SERVER[$name]);
+            } else {
+                putenv($name . '=' . $value);
+                $_ENV[$name] = $value;
+                $_SERVER[$name] = $value;
+            }
         }
-
-        if (is_file($this->projectDir . '/web/wp-includes/version.php')) {
-            unlink($this->projectDir . '/web/wp-includes/version.php');
-            rmdir($this->projectDir . '/web/wp-includes');
-            rmdir($this->projectDir . '/web');
-        }
-
-        rmdir($this->projectDir);
     }
 
     public function testCreatesManifestWithWildcardDefaultWithoutWordPress(): void
@@ -46,6 +53,38 @@ final class InitCommandTest extends TestCase
             file_get_contents($this->projectDir . '/wpackage.json')
         );
         self::assertStringContainsString('Wrote ', $tester->getDisplay());
+        self::assertFileExists($this->projectDir . '/vendor/bin/wp');
+        self::assertContains(
+            ['require', 'wp-cli/wp-cli-bundle:*', '--no-interaction'],
+            $this->composerCommands()
+        );
+    }
+
+    public function testSkipsWpCliRequirementWhenAlreadyInComposerJson(): void
+    {
+        file_put_contents(
+            $this->projectDir . '/composer.json',
+            '{"require":{"wp-cli/wp-cli-bundle":"^2.10"}}' . "\n"
+        );
+        $tester = $this->createApplicationTester();
+
+        $status = $tester->run(['command' => 'init', '-y' => true], ['decorated' => false]);
+
+        self::assertSame(Command::SUCCESS, $status, $tester->getDisplay());
+        self::assertFileDoesNotExist($this->composerLog);
+        self::assertFileDoesNotExist($this->projectDir . '/vendor/bin/wp');
+    }
+
+    public function testKeepsManifestAndShowsManualCommandWhenWpCliInstallFails(): void
+    {
+        $this->setEnvironment('WPM_FAKE_COMPOSER_FAIL', '1');
+        $tester = $this->createApplicationTester();
+
+        $status = $tester->run(['command' => 'init', '-y' => true], ['decorated' => false]);
+
+        self::assertSame(Command::FAILURE, $status);
+        self::assertFileExists($this->projectDir . '/wpackage.json');
+        self::assertStringContainsString('composer require wp-cli/wp-cli-bundle', $tester->getDisplay());
     }
 
     public function testUsesExistingWordPressVersionAsPromptDefault(): void
@@ -215,5 +254,28 @@ final class InitCommandTest extends TestCase
         $application->setAutoExit(false);
 
         return new ApplicationTester($application);
+    }
+
+    private function composerCommands(): array
+    {
+        if (!is_file($this->composerLog)) {
+            return [];
+        }
+
+        return array_map(
+            static fn (string $line): array => json_decode($line, true, 512, JSON_THROW_ON_ERROR),
+            file($this->composerLog, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES)
+        );
+    }
+
+    private function setEnvironment(string $name, string $value): void
+    {
+        if (!array_key_exists($name, $this->originalEnvironment)) {
+            $this->originalEnvironment[$name] = getenv($name);
+        }
+
+        putenv($name . '=' . $value);
+        $_ENV[$name] = $value;
+        $_SERVER[$name] = $value;
     }
 }

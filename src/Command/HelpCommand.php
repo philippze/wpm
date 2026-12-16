@@ -36,7 +36,7 @@ final class HelpCommand extends SymfonyHelpCommand
                   wpm <command> [arguments] [options]
 
                 <comment>Available commands:</comment>
-                  init                                      Create a wpackage.json manifest.
+                  init                                      Create a manifest and require wp-cli through Composer.
                   install core [<constraint>]              Install or adopt WordPress core.
                   install plugin|theme <name>[@<constraint>] [<name>...]
                                                             Install Composer packages or local ZIP archives.
@@ -46,7 +46,7 @@ final class HelpCommand extends SymfonyHelpCommand
                   help [<command>]                         Show this overview or detailed command help.
 
                 <comment>Project files:</comment>
-                  wpackage.json       Declared package constraints and production site URL.
+                  wpackage.json       Declared package constraints and optional production settings.
                   wpackage-lock.json  Resolved package versions and managed-file hashes.
                   composer.json       Composer project requirements.
                   vendor/             Composer-installed package sources.
@@ -54,6 +54,9 @@ final class HelpCommand extends SymfonyHelpCommand
 
                 <comment>Environment:</comment>
                   WPM_COMPOSER       Optional path to the Composer executable (shell aliases are not available).
+                  WPM_SSH            Optional path to the SSH executable (defaults to ssh).
+
+                When production.ssh is configured, wpm update retrieves ZIP-managed plugin and theme updates from the production server.
 
                 <comment>Examples:</comment>
                   wpm init

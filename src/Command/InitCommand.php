@@ -13,6 +13,7 @@ use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Question\Question;
 use Symfony\Component\Console\Helper\QuestionHelper;
 use Wpm\Environment\WordPressDetector;
+use Wpm\Infrastructure\Composer;
 use Wpm\Manifest\Manifest;
 use Wpm\Manifest\ManifestFile;
 use Wpm\Manifest\Production;
@@ -27,12 +28,15 @@ final class InitCommand extends Command
 
     private readonly WordPressDetector $wordpressDetector;
 
+    private readonly Composer $composer;
+
     public function __construct(string $projectDir)
     {
         parent::__construct();
 
         $this->manifestFile = new ManifestFile($projectDir);
         $this->wordpressDetector = new WordPressDetector($projectDir);
+        $this->composer = new Composer($projectDir);
     }
 
     protected function configure(): void
@@ -43,7 +47,8 @@ final class InitCommand extends Command
             ->addOption('production-ssh', null, InputOption::VALUE_REQUIRED, 'Set the production SSH location ([user@]host:/absolute/path).')
             ->addOption('production-composer', null, InputOption::VALUE_REQUIRED, 'Set the Composer file path on the production server.')
             ->setHelp(<<<'HELP'
-                Creates a wpackage.json manifest in the project root. This command does not install WordPress or any packages.
+                Creates a wpackage.json manifest in the project root and adds wp-cli/wp-cli-bundle to the Composer requirements.
+                This command does not install WordPress core, plugins, or themes.
 
                 If WordPress is already present in web/, its version is used to suggest a Composer constraint. Otherwise, the default is *.
                 In interactive mode, wpm also asks for optional production settings. Use --siteurl, --production-ssh, and --production-composer to provide them directly.
@@ -131,6 +136,25 @@ final class InitCommand extends Command
         }
 
         $output->writeln(sprintf('Wrote %s', $this->manifestFile->getPath()));
+
+        try {
+            if ($this->composer->requiredConstraint('wp-cli/wp-cli-bundle') === null) {
+                $this->composer->run([
+                    'require',
+                    'wp-cli/wp-cli-bundle:*',
+                    '--no-interaction',
+                ], $output);
+            } else {
+                $output->writeln('wp-cli/wp-cli-bundle is already required in composer.json.');
+            }
+        } catch (\Throwable $exception) {
+            $output->writeln(sprintf(
+                '<error>Could not install wp-cli. The manifest was created. Run "composer require wp-cli/wp-cli-bundle" manually and try again. %s</error>',
+                $exception->getMessage()
+            ));
+
+            return Command::FAILURE;
+        }
 
         return Command::SUCCESS;
     }

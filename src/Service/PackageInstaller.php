@@ -139,7 +139,8 @@ final class PackageInstaller
         array $names,
         bool $force,
         callable $confirmOverwrite,
-        OutputInterface $output
+        OutputInterface $output,
+        bool $skipZipPackages = false
     ): bool {
         if (!$this->manifestFile->exists()) {
             $output->writeln('<error>wpackage.json does not exist. Run wpm init first.</error>');
@@ -169,7 +170,7 @@ final class PackageInstaller
         $successful = true;
         foreach ($names as $name) {
             try {
-                $this->updateOne($type, $name, $manifestPackages, $force, $confirmOverwrite, $output);
+                $this->updateOne($type, $name, $manifestPackages, $force, $confirmOverwrite, $output, $skipZipPackages);
             } catch (\Throwable $exception) {
                 $output->writeln(sprintf('<error>%s: %s</error>', $name, $exception->getMessage()));
                 $successful = false;
@@ -191,7 +192,8 @@ final class PackageInstaller
         array $manifestPackages,
         bool $force,
         callable $confirmOverwrite,
-        OutputInterface $output
+        OutputInterface $output,
+        bool $skipZipPackages
     ): void {
         $section = $type->manifestSection();
         if (!array_key_exists($name, $manifestPackages)) {
@@ -201,7 +203,9 @@ final class PackageInstaller
         $lock = $this->lockFile->read();
         $lockEntry = $lock[$section][$name] ?? null;
         if (is_array($lockEntry) && ($lockEntry['source'] ?? null) === 'zip') {
-            $this->reportZipPackage($type, $name, $lockEntry, $output);
+            if (!$skipZipPackages) {
+                $this->reportZipPackage($type, $name, $lockEntry, $output);
+            }
 
             return;
         }

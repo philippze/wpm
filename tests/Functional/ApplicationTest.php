@@ -39,6 +39,8 @@ final class ApplicationTest extends TestCase
         self::assertStringContainsString('premium-plugin.zip', $tester->getDisplay());
         self::assertStringContainsString('Environment:', $tester->getDisplay());
         self::assertStringContainsString('WPM_COMPOSER', $tester->getDisplay());
+        self::assertStringContainsString('WPM_SSH', $tester->getDisplay());
+        self::assertStringContainsString('production.ssh', $tester->getDisplay());
         self::assertStringContainsString('shell aliases are not available', $tester->getDisplay());
     }
 
