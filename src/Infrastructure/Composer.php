@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Wpm\Infrastructure;
 
 use Symfony\Component\Console\Output\OutputInterface;
+use Symfony\Component\Process\Exception\ProcessStartFailedException;
+use Symfony\Component\Process\ExecutableFinder;
 use Symfony\Component\Process\Process;
 
 final class Composer
@@ -85,15 +87,55 @@ final class Composer
 
     public function run(array $arguments, OutputInterface $output): void
     {
-        $process = new Process(array_merge([$this->binary], $arguments), $this->projectDir);
+        $binary = $this->findBinary();
+        $process = new Process(array_merge([$binary], $arguments), $this->projectDir);
         $process->setTimeout(null);
-        $process->run(static function (string $type, string $buffer) use ($output): void {
-            $output->write($buffer);
-        });
+        try {
+            $process->run(static function (string $type, string $buffer) use ($output): void {
+                $output->write($buffer);
+            });
+        } catch (ProcessStartFailedException $exception) {
+            throw $this->composerUnavailable($exception);
+        }
 
         if (!$process->isSuccessful()) {
+            if (in_array($process->getExitCode(), [126, 127], true)) {
+                throw $this->composerUnavailable();
+            }
+
             throw new \RuntimeException(sprintf('Composer failed with exit code %d.', $process->getExitCode()));
         }
+    }
+
+    private function findBinary(): string
+    {
+        if (str_contains($this->binary, DIRECTORY_SEPARATOR)) {
+            if (is_file($this->binary) && is_executable($this->binary)) {
+                return $this->binary;
+            }
+
+            throw $this->composerUnavailable();
+        }
+
+        $binary = (new ExecutableFinder())->find($this->binary);
+        if ($binary === null) {
+            throw $this->composerUnavailable();
+        }
+
+        return $binary;
+    }
+
+    private function composerUnavailable(?\Throwable $previous = null): \RuntimeException
+    {
+        return new \RuntimeException(
+            "Composer executable could not be found or is not executable.\n"
+            . "Add Composer to your PATH or set WPM_COMPOSER to its full path. For example:\n"
+            . "  export WPM_COMPOSER=/path/to/composer      (bash)\n"
+            . "  setenv WPM_COMPOSER /path/to/composer     (tcsh)\n"
+            . 'Shell aliases are not available to wpm.',
+            0,
+            $previous
+        );
     }
 
     private function readComposerJson(): array

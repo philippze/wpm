@@ -52,6 +52,9 @@ final class HelpCommand extends SymfonyHelpCommand
                   vendor/             Composer-installed package sources.
                   web/                Classic WordPress file tree.
 
+                <comment>Environment:</comment>
+                  WPM_COMPOSER       Optional path to the Composer executable (shell aliases are not available).
+
                 <comment>Examples:</comment>
                   wpm init
                   wpm install core

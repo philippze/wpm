@@ -37,6 +37,9 @@ final class ApplicationTest extends TestCase
         self::assertStringContainsString('does not activate plugins or themes', $tester->getDisplay());
         self::assertStringContainsString('local ZIP archives', $tester->getDisplay());
         self::assertStringContainsString('premium-plugin.zip', $tester->getDisplay());
+        self::assertStringContainsString('Environment:', $tester->getDisplay());
+        self::assertStringContainsString('WPM_COMPOSER', $tester->getDisplay());
+        self::assertStringContainsString('shell aliases are not available', $tester->getDisplay());
     }
 
     public function testRunningWithoutCommandShowsProjectOverview(): void
