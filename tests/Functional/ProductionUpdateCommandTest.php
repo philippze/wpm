@@ -6,6 +6,7 @@ namespace Wpm\Tests\Functional;
 
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Tester\ApplicationTester;
 use Symfony\Component\Filesystem\Filesystem;
 use Wpm\Application;
@@ -124,7 +125,10 @@ final class ProductionUpdateCommandTest extends TestCase
         $this->runCommand(['command' => 'install', 'type' => 'plugin', 'names' => [$archive]]);
         $this->setWpResults(['plugin:premium-plugin' => ['status' => 'current', 'version' => '1.2.0']]);
 
-        $tester = $this->runCommand(['command' => 'update', 'type' => 'plugin', 'names' => ['premium-plugin']]);
+        $tester = $this->runCommand(
+            ['command' => 'update', 'type' => 'plugin', 'names' => ['premium-plugin']],
+            ['verbosity' => OutputInterface::VERBOSITY_VERBOSE]
+        );
 
         self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
         self::assertStringContainsString('already up to date on production (1.2.0)', $tester->getDisplay());
@@ -262,12 +266,12 @@ PHP
         $this->setEnvironment('WPM_FAKE_WP_RESULTS', json_encode($results, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
     }
 
-    private function runCommand(array $arguments): ApplicationTester
+    private function runCommand(array $arguments, array $options = []): ApplicationTester
     {
         $application = new Application($this->projectDir);
         $application->setAutoExit(false);
         $tester = new ApplicationTester($application);
-        $tester->run($arguments, ['decorated' => false, 'interactive' => false]);
+        $tester->run($arguments, $options + ['decorated' => false, 'interactive' => false]);
 
         return $tester;
     }

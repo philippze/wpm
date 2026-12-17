@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Wpm\Infrastructure;
 
+use Symfony\Component\Console\Output\ConsoleOutputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Process\Exception\ProcessStartFailedException;
 use Symfony\Component\Process\ExecutableFinder;
@@ -85,22 +86,69 @@ final class Composer
     public function run(array $arguments, OutputInterface $output): void
     {
         $binary = $this->findBinary();
-        $process = new Process(array_merge([$binary], $arguments), $this->projectDir);
+        $errorOutput = $output instanceof ConsoleOutputInterface ? $output->getErrorOutput() : $output;
+        $command = array_merge([$binary], $arguments);
+        if ($output->getVerbosity() >= OutputInterface::VERBOSITY_DEBUG) {
+            $errorOutput->writeln(sprintf('Using Composer executable: %s', $binary), OutputInterface::VERBOSITY_DEBUG);
+            array_splice($command, 1, 0, ['-vvv']);
+        }
+
+        $process = new Process($command, $this->projectDir);
         $process->setTimeout(null);
+        $streamOutput = $output->getVerbosity() >= OutputInterface::VERBOSITY_VERY_VERBOSE;
+        if ($streamOutput) {
+            $errorOutput->writeln(sprintf('Running Composer: %s', $process->getCommandLine()), OutputInterface::VERBOSITY_VERY_VERBOSE);
+        }
+        $bufferedOutput = '';
+        $startedAt = microtime(true);
         try {
-            $process->run(static function (string $type, string $buffer) use ($output): void {
-                $output->write($buffer);
+            $process->run(static function (string $type, string $buffer) use ($errorOutput, $output, $streamOutput, &$bufferedOutput): void {
+                if (!$streamOutput) {
+                    $bufferedOutput .= $buffer;
+
+                    return;
+                }
+
+                $target = $type === Process::ERR ? $errorOutput : $output;
+                $target->write($buffer, false, OutputInterface::OUTPUT_RAW | OutputInterface::VERBOSITY_VERY_VERBOSE);
             });
         } catch (ProcessStartFailedException $exception) {
             throw $this->composerUnavailable($exception);
         }
 
+        $exitCode = $process->getExitCode() ?? 1;
+        if ($streamOutput) {
+            $errorOutput->writeln(sprintf('Composer exited with code %d in %.2f seconds.', $exitCode, microtime(true) - $startedAt), OutputInterface::VERBOSITY_VERY_VERBOSE);
+        }
+
         if (!$process->isSuccessful()) {
-            if (in_array($process->getExitCode(), [126, 127], true)) {
+            if (!$streamOutput) {
+                $this->writeFailureOutput($errorOutput, $bufferedOutput);
+            }
+
+            if (in_array($exitCode, [126, 127], true)) {
                 throw $this->composerUnavailable();
             }
 
-            throw new \RuntimeException(sprintf('Composer failed with exit code %d.', $process->getExitCode()));
+            throw new \RuntimeException(sprintf('Composer failed with exit code %d.', $exitCode));
+        }
+    }
+
+    private function writeFailureOutput(OutputInterface $output, string $bufferedOutput): void
+    {
+        if ($bufferedOutput === '') {
+            return;
+        }
+
+        $lines = preg_split('/\r\n|\r|\n/', rtrim($bufferedOutput, "\r\n")) ?: [];
+        if (count($lines) > 50) {
+            $bufferedOutput = "Composer output truncated to the last 50 lines. Run again with -vv to see the full output.\n"
+                . implode(PHP_EOL, array_slice($lines, -50)) . PHP_EOL;
+        }
+
+        $output->write($bufferedOutput, false, OutputInterface::OUTPUT_RAW | OutputInterface::VERBOSITY_QUIET);
+        if (!str_ends_with($bufferedOutput, "\n")) {
+            $output->writeln('', OutputInterface::VERBOSITY_QUIET);
         }
     }
 

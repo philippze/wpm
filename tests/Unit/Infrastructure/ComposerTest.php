@@ -6,6 +6,7 @@ namespace Wpm\Tests\Unit\Infrastructure;
 
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Output\BufferedOutput;
+use Symfony\Component\Console\Output\OutputInterface;
 use Wpm\Infrastructure\Composer;
 
 final class ComposerTest extends TestCase
@@ -84,7 +85,7 @@ final class ComposerTest extends TestCase
         putenv('PATH=' . $binDir);
         putenv('WPM_COMPOSER=' . $this->projectDir . '/env-composer');
 
-        self::assertSame("path\n", $this->runComposer());
+        self::assertStringContainsString("path\n", $this->runComposer());
     }
 
     public function testFallsBackToWpmComposerWhenPathHasNoComposer(): void
@@ -95,7 +96,7 @@ final class ComposerTest extends TestCase
         putenv('PATH=');
         putenv('WPM_COMPOSER=' . $this->projectDir . '/env-composer');
 
-        self::assertSame("env\n", $this->runComposer());
+        self::assertStringContainsString("env\n", $this->runComposer());
     }
 
     public function testFallsBackToProductionComposer(): void
@@ -105,7 +106,78 @@ final class ComposerTest extends TestCase
         putenv('PATH=');
         putenv('WPM_COMPOSER=' . $this->projectDir . '/missing-composer');
 
-        self::assertSame("production\n", $this->runComposer());
+        self::assertStringContainsString("production\n", $this->runComposer());
+    }
+
+    public function testSuppressesComposerOutputAtNormalVerbosity(): void
+    {
+        $this->writeScript($this->projectDir . '/composer', 'quiet');
+        putenv('PATH=');
+        putenv('WPM_COMPOSER=' . $this->projectDir . '/composer');
+        $output = new BufferedOutput();
+
+        (new Composer($this->projectDir))->run([], $output);
+
+        self::assertSame('', $output->fetch());
+    }
+
+    public function testShowsComposerOutputWhenCommandFailsAtQuietVerbosity(): void
+    {
+        $path = $this->projectDir . '/composer';
+        file_put_contents($path, "#!/bin/sh\nprintf 'standard output\\n'\nprintf 'standard error\\n' >&2\nexit 23\n");
+        chmod($path, 0755);
+        putenv('PATH=');
+        putenv('WPM_COMPOSER=' . $path);
+        $output = new BufferedOutput(OutputInterface::VERBOSITY_QUIET);
+
+        try {
+            (new Composer($this->projectDir))->run([], $output);
+            self::fail('Expected Composer execution to fail.');
+        } catch (\RuntimeException $exception) {
+            self::assertStringContainsString('exit code 23', $exception->getMessage());
+        }
+
+        $display = $output->fetch();
+        self::assertStringContainsString('standard output', $display);
+        self::assertStringContainsString('standard error', $display);
+    }
+
+    public function testShowsOnlyTheLastFiftyLinesOfComposerOutputOnFailure(): void
+    {
+        $path = $this->projectDir . '/composer';
+        file_put_contents($path, "#!/bin/sh\ni=1\nwhile [ \"\$i\" -le 55 ]; do printf 'line-%s\\n' \"\$i\"; i=\$((i + 1)); done\nexit 1\n");
+        chmod($path, 0755);
+        putenv('PATH=');
+        putenv('WPM_COMPOSER=' . $path);
+        $output = new BufferedOutput();
+
+        try {
+            (new Composer($this->projectDir))->run([], $output);
+            self::fail('Expected Composer execution to fail.');
+        } catch (\RuntimeException) {
+        }
+
+        $display = $output->fetch();
+        self::assertStringContainsString('Run again with -vv', $display);
+        self::assertStringNotContainsString('line-5' . PHP_EOL, $display);
+        self::assertStringContainsString('line-6' . PHP_EOL, $display);
+        self::assertStringContainsString('line-55', $display);
+    }
+
+    public function testPassesDebugVerbosityToComposer(): void
+    {
+        $path = $this->projectDir . '/composer';
+        file_put_contents($path, "#!/bin/sh\nprintf '%s\\n' \"\$@\"\n");
+        chmod($path, 0755);
+        putenv('PATH=');
+        putenv('WPM_COMPOSER=' . $path);
+        $output = new BufferedOutput(OutputInterface::VERBOSITY_DEBUG);
+
+        (new Composer($this->projectDir))->run(['show'], $output);
+
+        $display = $output->fetch();
+        self::assertStringContainsString('-vvv' . PHP_EOL . 'show' . PHP_EOL, $display);
+        self::assertStringContainsString('Using Composer executable: ' . $path, $display);
     }
 
     public function testIgnoresMissingProductionComposer(): void
@@ -133,9 +205,9 @@ final class ComposerTest extends TestCase
         ], JSON_THROW_ON_ERROR));
     }
 
-    private function runComposer(): string
+    private function runComposer(int $verbosity = OutputInterface::VERBOSITY_VERY_VERBOSE): string
     {
-        $output = new BufferedOutput();
+        $output = new BufferedOutput($verbosity);
         (new Composer($this->projectDir))->run([], $output);
 
         return $output->fetch();

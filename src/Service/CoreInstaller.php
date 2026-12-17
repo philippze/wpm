@@ -133,7 +133,7 @@ final class CoreInstaller
         $webDir = rtrim($this->projectDir, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'web';
         $previousVersion = $this->wordpressDetector->detectVersion();
         if (($lockEntry['version'] ?? null) === $version && $previousVersion === $version) {
-            $output->writeln(sprintf('WordPress core is already up to date (%s).', $version));
+            $output->writeln(sprintf('WordPress core is already up to date (%s).', $version), OutputInterface::VERBOSITY_VERBOSE);
 
             return;
         }

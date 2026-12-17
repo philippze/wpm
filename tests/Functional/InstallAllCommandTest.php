@@ -6,6 +6,7 @@ namespace Wpm\Tests\Functional;
 
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Tester\ApplicationTester;
 use Symfony\Component\Filesystem\Filesystem;
 use Wpm\Application;
@@ -80,12 +81,19 @@ final class InstallAllCommandTest extends TestCase
         $this->createInstalledProject();
         file_put_contents($this->projectDir . '/web/wp-includes/marker.txt', 'untouched');
 
-        $tester = $this->runInstall();
+        $normalTester = $this->runInstall();
 
-        self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
-        self::assertStringContainsString('WordPress core is up to date (6.9.1).', $tester->getDisplay());
-        self::assertStringContainsString('Plugin akismet is up to date (2.2.5).', $tester->getDisplay());
-        self::assertStringContainsString('Everything is up to date.', $tester->getDisplay());
+        self::assertSame(Command::SUCCESS, $normalTester->getStatusCode(), $normalTester->getDisplay());
+        self::assertStringNotContainsString('WordPress core is up to date (6.9.1).', $normalTester->getDisplay());
+        self::assertStringNotContainsString('Plugin akismet is up to date (2.2.5).', $normalTester->getDisplay());
+        self::assertStringContainsString('Everything is up to date.', $normalTester->getDisplay());
+
+        $verboseTester = $this->runInstall(false, OutputInterface::VERBOSITY_VERBOSE);
+
+        self::assertSame(Command::SUCCESS, $verboseTester->getStatusCode(), $verboseTester->getDisplay());
+        self::assertStringContainsString('WordPress core is up to date (6.9.1).', $verboseTester->getDisplay());
+        self::assertStringContainsString('Plugin akismet is up to date (2.2.5).', $verboseTester->getDisplay());
+        self::assertStringContainsString('Everything is up to date.', $verboseTester->getDisplay());
         self::assertFileExists($this->projectDir . '/web/wp-includes/marker.txt');
     }
 
@@ -228,10 +236,10 @@ final class InstallAllCommandTest extends TestCase
         file_put_contents($path, json_encode($lock, JSON_THROW_ON_ERROR));
     }
 
-    private function runInstall(bool $interactive = false): ApplicationTester
+    private function runInstall(bool $interactive = false, int $verbosity = OutputInterface::VERBOSITY_NORMAL): ApplicationTester
     {
         $tester = $this->createApplicationTester();
-        $tester->run(['command' => 'install'], ['decorated' => false, 'interactive' => $interactive]);
+        $tester->run(['command' => 'install'], ['decorated' => false, 'interactive' => $interactive, 'verbosity' => $verbosity]);
 
         return $tester;
     }

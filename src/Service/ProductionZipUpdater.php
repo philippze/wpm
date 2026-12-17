@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Wpm\Service;
 
+use Symfony\Component\Console\Output\ConsoleOutputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Filesystem\Filesystem;
 use Wpm\Infrastructure\Ssh;
@@ -94,6 +95,8 @@ final class ProductionZipUpdater
             return false;
         }
 
+        $this->writeSshDiagnostics($output, $stderr);
+
         $successful = true;
         foreach ($packages as $package) {
             $type = $package['type'];
@@ -120,7 +123,7 @@ final class ProductionZipUpdater
                     ucfirst($type->value),
                     $name,
                     $version === null ? '' : ' (' . $version . ')'
-                ));
+                ), OutputInterface::VERBOSITY_VERBOSE);
                 if ($version !== null && isset($package['version']) && $package['version'] !== $version) {
                     $output->writeln(sprintf(
                         '<comment>%s: production has version %s, while wpackage-lock.json records %s.</comment>',
@@ -154,6 +157,7 @@ final class ProductionZipUpdater
                 if ($downloadExitCode !== 0) {
                     throw new \RuntimeException(trim($downloadError) ?: sprintf('SSH download failed with exit code %d.', $downloadExitCode));
                 }
+                $this->writeSshDiagnostics($output, $downloadError);
 
                 $installed = (new ZipPackageInstaller($this->projectDir))->install(
                     $type,
@@ -175,6 +179,16 @@ final class ProductionZipUpdater
         }
 
         return $successful;
+    }
+
+    private function writeSshDiagnostics(OutputInterface $output, string $stderr): void
+    {
+        if ($output->getVerbosity() < OutputInterface::VERBOSITY_VERY_VERBOSE || trim($stderr) === '') {
+            return;
+        }
+
+        $errorOutput = $output instanceof ConsoleOutputInterface ? $output->getErrorOutput() : $output;
+        $errorOutput->writeln(trim($stderr), OutputInterface::VERBOSITY_VERY_VERBOSE);
     }
 
     /** @return array{string, string} */

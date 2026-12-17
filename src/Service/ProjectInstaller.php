@@ -191,7 +191,7 @@ final class ProjectInstaller
         }
 
         if ($webVersion === $lockedVersion) {
-            $output->writeln(sprintf('WordPress core is up to date (%s).', $lockedVersion));
+            $output->writeln(sprintf('WordPress core is up to date (%s).', $lockedVersion), OutputInterface::VERBOSITY_VERBOSE);
 
             return $lockedVersion;
         }
@@ -251,7 +251,7 @@ final class ProjectInstaller
             if ($webVersion === $lockedVersion) {
                 $baseline = $entry['hash'] ?? null;
                 if (is_string($baseline) && $baseline === $this->fileChecksums->hash($targetDir)) {
-                    $output->writeln(sprintf('%s %s is up to date (%s).', ucfirst($type->value), $name, $lockedVersion));
+                    $output->writeln(sprintf('%s %s is up to date (%s).', ucfirst($type->value), $name, $lockedVersion), OutputInterface::VERBOSITY_VERBOSE);
 
                     return;
                 }

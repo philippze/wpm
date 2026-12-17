@@ -263,7 +263,7 @@ final class PackageInstaller
             $targetExists = is_dir($targetDir);
             if ($targetExists && ($lockEntry['version'] ?? null) === $version) {
                 $completed = true;
-                $output->writeln(sprintf('%s %s is already up to date (%s).', ucfirst($type->value), $name, $version));
+                $output->writeln(sprintf('%s %s is already up to date (%s).', ucfirst($type->value), $name, $version), OutputInterface::VERBOSITY_VERBOSE);
 
                 return;
             }

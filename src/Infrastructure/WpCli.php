@@ -14,6 +14,7 @@ final class WpCli
     {
     }
 
+    /** Runs the explicitly requested wp-cli command without filtering its output. */
     public function run(array $arguments, OutputInterface $output): int
     {
         $binary = (new Composer($this->projectDir))->vendorDir() . DIRECTORY_SEPARATOR . 'bin' . DIRECTORY_SEPARATOR . 'wp';

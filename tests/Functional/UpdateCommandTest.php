@@ -6,6 +6,7 @@ namespace Wpm\Tests\Functional;
 
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Tester\ApplicationTester;
 use Symfony\Component\Filesystem\Filesystem;
 use Wpm\Application;
@@ -73,7 +74,10 @@ final class UpdateCommandTest extends TestCase
         $this->runCommand(['command' => 'install', 'type' => 'core']);
         file_put_contents($this->projectDir . '/web/index.php', 'local core file');
 
-        $tester = $this->runCommand(['command' => 'update', 'type' => 'core']);
+        $tester = $this->runCommand(
+            ['command' => 'update', 'type' => 'core'],
+            ['verbosity' => OutputInterface::VERBOSITY_VERBOSE]
+        );
 
         self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
         self::assertSame('local core file', file_get_contents($this->projectDir . '/web/index.php'));
