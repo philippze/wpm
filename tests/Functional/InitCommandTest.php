@@ -60,6 +60,31 @@ final class InitCommandTest extends TestCase
         );
     }
 
+    public function testCreatesHtaccessThatRoutesRequestsToWebDirectory(): void
+    {
+        $tester = $this->createApplicationTester();
+
+        $status = $tester->run(['command' => 'init', '-y' => true], ['decorated' => false]);
+
+        self::assertSame(Command::SUCCESS, $status, $tester->getDisplay());
+        self::assertSame(
+            "RewriteEngine On\nRewriteCond %{ENV:REDIRECT_STATUS} ^$\nRewriteRule ^(.*)$ web/$1 [L]\n",
+            file_get_contents($this->projectDir . '/.htaccess')
+        );
+    }
+
+    public function testDoesNotOverwriteExistingHtaccess(): void
+    {
+        $existingHtaccess = "Existing rules\n";
+        file_put_contents($this->projectDir . '/.htaccess', $existingHtaccess);
+        $tester = $this->createApplicationTester();
+
+        $status = $tester->run(['command' => 'init', '-y' => true], ['decorated' => false]);
+
+        self::assertSame(Command::SUCCESS, $status, $tester->getDisplay());
+        self::assertSame($existingHtaccess, file_get_contents($this->projectDir . '/.htaccess'));
+    }
+
     public function testSkipsWpCliRequirementWhenAlreadyInComposerJson(): void
     {
         file_put_contents(

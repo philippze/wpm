@@ -36,7 +36,7 @@ final class HelpCommand extends SymfonyHelpCommand
                   wpm <command> [arguments] [options]
 
                 <comment>Available commands:</comment>
-                  init                                      Create a manifest and require wp-cli through Composer.
+                  init                                      Create a manifest, require wp-cli, and route HTTP requests to web/.
                   import plugin|theme <name> [<name>...]    Register existing package directories with wpm.
                   install                                   Restore web/ from composer.lock and wpackage-lock.json.
                   install core [<constraint>]              Install or adopt WordPress core.

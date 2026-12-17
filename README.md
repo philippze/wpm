@@ -57,7 +57,9 @@ wpm install plugin akismet@^5.3
 wpm install plugin ./downloads/premium-plugin.zip
 ```
 
-`wpm init` creates `wpackage.json` and adds wp-cli to the Composer requirements. In interactive mode, it also asks for optional production settings (see below). `wpm install core` puts WordPress into `web/`. After that, create `web/wp-config.php` and run the WordPress installer as usual – or use the bundled wp-cli:
+`wpm init` creates `wpackage.json`, adds wp-cli to the Composer requirements, and writes a root `.htaccess` that routes HTTP requests to `web/`. An existing root `.htaccess` is left unchanged. In interactive mode, it also asks for optional production settings (see below). `wpm install core` puts WordPress into `web/`. After that, create `web/wp-config.php` and run the WordPress installer as usual – or use the bundled wp-cli:
+
+For security, configure your web server's document root to `web/` whenever possible. The root `.htaccess` is only a fallback for hosts where that is not possible. It deliberately omits an `<IfModule mod_rewrite.c>` guard, so Apache returns an error instead of serving project-root files if `mod_rewrite` is unavailable. This fallback only works when Apache allows `.htaccess` overrides; nginx and Apache with `AllowOverride None` ignore it, so configure those servers to use `web/` as the document root.
 
 ```sh
 wpm wp config create --dbname=mysite --dbuser=mysite --prompt=dbpass

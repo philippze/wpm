@@ -21,7 +21,7 @@ use Wpm\Manifest\ServerPath;
 use Wpm\Manifest\SshLocation;
 use Wpm\Manifest\SiteUrl;
 
-#[AsCommand(name: 'init', description: 'Initialize a wpm project.')]
+#[AsCommand(name: 'init', description: 'Initialize a wpm project and route HTTP requests to web/.')]
 final class InitCommand extends Command
 {
     private readonly ManifestFile $manifestFile;
@@ -47,7 +47,8 @@ final class InitCommand extends Command
             ->addOption('production-ssh', null, InputOption::VALUE_REQUIRED, 'Set the production SSH location ([user@]host:/absolute/path).')
             ->addOption('production-composer', null, InputOption::VALUE_REQUIRED, 'Set the Composer file path on the production server.')
             ->setHelp(<<<'HELP'
-                Creates a wpackage.json manifest in the project root and adds wp-cli/wp-cli-bundle to the Composer requirements.
+                Creates a wpackage.json manifest and a root .htaccess that routes HTTP requests to web/, then adds wp-cli/wp-cli-bundle to the Composer requirements.
+                An existing root .htaccess is left unchanged.
                 This command does not install WordPress core, plugins, or themes.
 
                 If WordPress is already present in web/, its version is used to suggest a Composer constraint. Otherwise, the default is *.
@@ -136,6 +137,34 @@ final class InitCommand extends Command
         }
 
         $output->writeln(sprintf('Wrote %s', $this->manifestFile->getPath()));
+
+        $htaccessPath = dirname($this->manifestFile->getPath()) . '/.htaccess';
+        if (file_exists($htaccessPath)) {
+            $output->writeln('Root .htaccess already exists; leaving it unchanged.');
+        } else {
+            $htaccessContents = "RewriteEngine On\nRewriteCond %{ENV:REDIRECT_STATUS} ^$\nRewriteRule ^(.*)$ web/$1 [L]\n";
+            $htaccessFile = @fopen($htaccessPath, 'x');
+            if ($htaccessFile === false) {
+                if (file_exists($htaccessPath)) {
+                    $output->writeln('Root .htaccess already exists; leaving it unchanged.');
+                } else {
+                    $output->writeln(sprintf('<error>Could not write %s.</error>', $htaccessPath));
+
+                    return Command::FAILURE;
+                }
+            } else {
+                $bytesWritten = fwrite($htaccessFile, $htaccessContents);
+                $closed = fclose($htaccessFile);
+                if ($bytesWritten !== strlen($htaccessContents) || !$closed) {
+                    @unlink($htaccessPath);
+                    $output->writeln(sprintf('<error>Could not write %s.</error>', $htaccessPath));
+
+                    return Command::FAILURE;
+                }
+
+                $output->writeln(sprintf('Wrote %s', $htaccessPath));
+            }
+        }
 
         try {
             if ($this->composer->requiredConstraint('wp-cli/wp-cli-bundle') === null) {
