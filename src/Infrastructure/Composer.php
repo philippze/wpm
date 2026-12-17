@@ -8,15 +8,12 @@ use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Process\Exception\ProcessStartFailedException;
 use Symfony\Component\Process\ExecutableFinder;
 use Symfony\Component\Process\Process;
+use Wpm\Manifest\ManifestFile;
 
 final class Composer
 {
-    private readonly string $binary;
-
     public function __construct(private readonly string $projectDir)
     {
-        $configuredBinary = getenv('WPM_COMPOSER');
-        $this->binary = $configuredBinary !== false && $configuredBinary !== '' ? $configuredBinary : 'composer';
     }
 
     public function requiredConstraint(string $package): ?string
@@ -107,28 +104,60 @@ final class Composer
         }
     }
 
+    /**
+     * Composer is looked up in this order: `composer` in PATH, WPM_COMPOSER, production.composer from wpackage.json.
+     */
     private function findBinary(): string
     {
-        if (str_contains($this->binary, DIRECTORY_SEPARATOR)) {
-            if (is_file($this->binary) && is_executable($this->binary)) {
-                return $this->binary;
+        $binary = (new ExecutableFinder())->find('composer');
+        if ($binary !== null) {
+            return $binary;
+        }
+
+        foreach ([$this->environmentBinary(), $this->productionBinary()] as $candidate) {
+            if ($candidate === null) {
+                continue;
             }
-
-            throw $this->composerUnavailable();
+            if (!str_contains($candidate, DIRECTORY_SEPARATOR)) {
+                $candidate = (new ExecutableFinder())->find($candidate);
+                if ($candidate === null) {
+                    continue;
+                }
+            }
+            if (is_file($candidate) && is_executable($candidate)) {
+                return $candidate;
+            }
         }
 
-        $binary = (new ExecutableFinder())->find($this->binary);
-        if ($binary === null) {
-            throw $this->composerUnavailable();
+        throw $this->composerUnavailable();
+    }
+
+    private function environmentBinary(): ?string
+    {
+        $configuredBinary = getenv('WPM_COMPOSER');
+
+        return $configuredBinary !== false && $configuredBinary !== '' ? $configuredBinary : null;
+    }
+
+    private function productionBinary(): ?string
+    {
+        $manifestFile = new ManifestFile($this->projectDir);
+        if (!$manifestFile->exists()) {
+            return null;
         }
 
-        return $binary;
+        try {
+            return $manifestFile->read()->production?->composer;
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     private function composerUnavailable(?\Throwable $previous = null): \RuntimeException
     {
         return new \RuntimeException(
             "Composer executable could not be found or is not executable.\n"
+            . "wpm looks for `composer` in your PATH, then WPM_COMPOSER, then production.composer in wpackage.json.\n"
             . "Add Composer to your PATH or set WPM_COMPOSER to its full path. For example:\n"
             . "  export WPM_COMPOSER=/path/to/composer      (bash)\n"
             . "  setenv WPM_COMPOSER /path/to/composer     (tcsh)\n"

@@ -14,6 +14,7 @@ use Symfony\Component\Console\Question\ConfirmationQuestion;
 use Wpm\Package\PackageType;
 use Wpm\Service\CoreInstaller;
 use Wpm\Service\PackageInstaller;
+use Wpm\Service\ProjectInstaller;
 use Wpm\Service\ZipPackageInstaller;
 
 #[AsCommand(name: 'install', description: 'Install WordPress core, plugins, and themes.')]
@@ -35,6 +36,7 @@ final class InstallCommand extends Command
                 Installs WordPress core, plugins, and themes using Composer. Package files are copied into the classic WordPress tree under web/.
 
                 Usage:
+                  wpm install
                   wpm install core [<constraint>]
                   wpm install plugin <name>[@<constraint>] [<name>...]
                   wpm install theme <name>[@<constraint>] [<name>...]
@@ -43,9 +45,12 @@ final class InstallCommand extends Command
                 Plugin and theme packages may also be installed from a local ZIP archive. ZIP-installed files are not ignored by Git and should be committed.
                 If no constraint is supplied for a plugin or theme, * is used. Constraints are recorded in wpackage.json; resolved versions are recorded in wpackage-lock.json.
                 Existing managed files are checked for local changes before they are overwritten. Use --force to skip the confirmation.
-                Installing all packages with a bare `wpm install` is not yet implemented.
+                A bare `wpm install` restores the state recorded in composer.lock and wpackage-lock.json, e.g. after `git clone` or `git pull` on a server.
+                It runs `composer install`, copies changed Composer packages into web/, and only checks the hashes of file-managed packages.
+                It never resolves new versions and never changes wpackage.json or wpackage-lock.json.
 
                 Examples:
+                  wpm install
                   wpm install core
                   wpm install core ^6.9
                   wpm install plugin akismet
@@ -151,9 +156,19 @@ final class InstallCommand extends Command
         }
 
         if ($type === null) {
-            $output->writeln('Installing all packages with a bare `wpm install` is not yet implemented.');
+            try {
+                $successful = (new ProjectInstaller($this->projectDir))->install(
+                    $input->getOption('force'),
+                    $confirm,
+                    $output
+                );
+            } catch (\Throwable $exception) {
+                $output->writeln(sprintf('<error>%s</error>', $exception->getMessage()));
 
-            return Command::FAILURE;
+                return Command::FAILURE;
+            }
+
+            return $successful ? Command::SUCCESS : Command::FAILURE;
         }
 
         if ($type !== 'core') {

@@ -27,14 +27,12 @@ final class ComposerTest extends TestCase
         $this->restoreEnvironment('WPM_COMPOSER', $this->originalComposer);
         $this->restoreEnvironment('PATH', $this->originalPath);
 
-        foreach (new \FilesystemIterator($this->projectDir) as $entry) {
-            unlink($entry->getPathname());
-        }
-        rmdir($this->projectDir);
+        (new \Symfony\Component\Filesystem\Filesystem())->remove($this->projectDir);
     }
 
     public function testReportsMissingConfiguredComposerPath(): void
     {
+        putenv('PATH=');
         putenv('WPM_COMPOSER=' . $this->projectDir . '/missing-composer');
 
         $this->expectComposerUnavailable();
@@ -45,6 +43,7 @@ final class ComposerTest extends TestCase
         $path = $this->projectDir . '/composer';
         file_put_contents($path, "#!/bin/sh\nexit 0\n");
         chmod($path, 0644);
+        putenv('PATH=');
         putenv('WPM_COMPOSER=' . $path);
 
         $this->expectComposerUnavailable();
@@ -63,6 +62,7 @@ final class ComposerTest extends TestCase
         $path = $this->projectDir . '/composer';
         file_put_contents($path, "#!/bin/sh\nexit 127\n");
         chmod($path, 0755);
+        putenv('PATH=');
         putenv('WPM_COMPOSER=' . $path);
 
         try {
@@ -73,6 +73,72 @@ final class ComposerTest extends TestCase
             self::assertStringContainsString('WPM_COMPOSER', $exception->getMessage());
             self::assertStringContainsString('aliases are not available', $exception->getMessage());
         }
+    }
+
+    public function testPrefersComposerFromPathOverWpmComposer(): void
+    {
+        $binDir = $this->projectDir . '/bin';
+        mkdir($binDir);
+        $this->writeScript($binDir . '/composer', 'path');
+        $this->writeScript($this->projectDir . '/env-composer', 'env');
+        putenv('PATH=' . $binDir);
+        putenv('WPM_COMPOSER=' . $this->projectDir . '/env-composer');
+
+        self::assertSame("path\n", $this->runComposer());
+    }
+
+    public function testFallsBackToWpmComposerWhenPathHasNoComposer(): void
+    {
+        $this->writeScript($this->projectDir . '/env-composer', 'env');
+        $this->writeProductionManifest($this->projectDir . '/production-composer');
+        $this->writeScript($this->projectDir . '/production-composer', 'production');
+        putenv('PATH=');
+        putenv('WPM_COMPOSER=' . $this->projectDir . '/env-composer');
+
+        self::assertSame("env\n", $this->runComposer());
+    }
+
+    public function testFallsBackToProductionComposer(): void
+    {
+        $this->writeScript($this->projectDir . '/production-composer', 'production');
+        $this->writeProductionManifest($this->projectDir . '/production-composer');
+        putenv('PATH=');
+        putenv('WPM_COMPOSER=' . $this->projectDir . '/missing-composer');
+
+        self::assertSame("production\n", $this->runComposer());
+    }
+
+    public function testIgnoresMissingProductionComposer(): void
+    {
+        $this->writeProductionManifest($this->projectDir . '/missing-production-composer');
+        putenv('PATH=');
+        putenv('WPM_COMPOSER');
+
+        $this->expectComposerUnavailable();
+    }
+
+    private function writeScript(string $path, string $marker): void
+    {
+        file_put_contents($path, "#!/bin/sh\necho " . $marker . "\n");
+        chmod($path, 0755);
+    }
+
+    private function writeProductionManifest(string $composerPath): void
+    {
+        file_put_contents($this->projectDir . '/wpackage.json', json_encode([
+            'production' => ['composer' => $composerPath],
+            'core' => '*',
+            'plugins' => (object) [],
+            'themes' => (object) [],
+        ], JSON_THROW_ON_ERROR));
+    }
+
+    private function runComposer(): string
+    {
+        $output = new BufferedOutput();
+        (new Composer($this->projectDir))->run([], $output);
+
+        return $output->fetch();
     }
 
     private function expectComposerUnavailable(): void

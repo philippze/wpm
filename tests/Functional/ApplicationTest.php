@@ -46,6 +46,8 @@ final class ApplicationTest extends TestCase
         self::assertStringContainsString('WPM_SSH', $tester->getDisplay());
         self::assertStringContainsString('production.ssh', $tester->getDisplay());
         self::assertStringContainsString('shell aliases are not available', $tester->getDisplay());
+        self::assertStringContainsString('production.composer', $tester->getDisplay());
+        self::assertStringContainsString('Restore web/ from composer.lock and wpackage-lock.json', $tester->getDisplay());
     }
 
     public function testRunningWithoutCommandShowsProjectOverview(): void
@@ -73,6 +75,7 @@ final class ApplicationTest extends TestCase
         self::assertStringContainsString('Installs WordPress core, plugins, and themes using Composer.', $tester->getDisplay());
         self::assertStringContainsString('web/', $tester->getDisplay());
         self::assertStringContainsString('wpm install core [<constraint>]', $tester->getDisplay());
+        self::assertStringContainsString('A bare `wpm install` restores the state', $tester->getDisplay());
         self::assertStringContainsString('Examples:', $tester->getDisplay());
         self::assertStringContainsString('wpm install plugin akismet@^5.3', $tester->getDisplay());
         self::assertStringContainsString('wpm install plugin ./downloads/premium-plugin.zip', $tester->getDisplay());
@@ -113,11 +116,11 @@ final class ApplicationTest extends TestCase
         self::assertStringContainsString(Application::VERSION, $tester->getDisplay());
     }
 
-    public function testInstallCommandReturnsFailureAndExplainsWhy(): void
+    public function testUninstallCommandReturnsFailureAndExplainsWhy(): void
     {
         $tester = $this->createApplicationTester();
 
-        $status = $tester->run(['command' => 'install'], ['decorated' => false]);
+        $status = $tester->run(['command' => 'uninstall', 'type' => 'plugin', 'names' => ['akismet']], ['decorated' => false]);
 
         self::assertSame(Command::FAILURE, $status);
         self::assertStringContainsString('not yet implemented', $tester->getDisplay());

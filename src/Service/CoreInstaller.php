@@ -14,7 +14,7 @@ use Wpm\Manifest\ManifestFile;
 
 final class CoreInstaller
 {
-    private const PACKAGE = 'roots/wordpress-no-content';
+    public const PACKAGE = 'roots/wordpress-no-content';
 
     private readonly ManifestFile $manifestFile;
     private readonly LockFile $lockFile;
@@ -162,7 +162,7 @@ final class CoreInstaller
         }
     }
 
-    private function copyCore(string $vendorRoot, string $webDir): void
+    public function copyCore(string $vendorRoot, string $webDir): void
     {
         foreach (['wp-admin', 'wp-includes'] as $directory) {
             $this->filesystem->mirror(

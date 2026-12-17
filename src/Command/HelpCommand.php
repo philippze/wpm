@@ -38,6 +38,7 @@ final class HelpCommand extends SymfonyHelpCommand
                 <comment>Available commands:</comment>
                   init                                      Create a manifest and require wp-cli through Composer.
                   import plugin|theme <name> [<name>...]    Register existing package directories with wpm.
+                  install                                   Restore web/ from composer.lock and wpackage-lock.json.
                   install core [<constraint>]              Install or adopt WordPress core.
                   install plugin|theme <name>[@<constraint>] [<name>...]
                                                             Install Composer packages or local ZIP archives.
@@ -56,12 +57,14 @@ final class HelpCommand extends SymfonyHelpCommand
 
                 <comment>Environment:</comment>
                   WPM_COMPOSER       Optional path to the Composer executable (shell aliases are not available).
+                                     Composer is looked up in PATH first, then WPM_COMPOSER, then production.composer.
                   WPM_SSH            Optional path to the SSH executable (defaults to ssh).
 
                 When production.ssh is configured, wpm update retrieves ZIP-managed plugin and theme updates from the production server.
 
                 <comment>Examples:</comment>
                   wpm init
+                  wpm install
                   wpm import plugin updraftplus
                   wpm install core
                   wpm install plugin akismet@^5.3
