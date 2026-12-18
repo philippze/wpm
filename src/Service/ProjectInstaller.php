@@ -29,6 +29,7 @@ final class ProjectInstaller
     private readonly WordPressDetector $wordpressDetector;
     private readonly MaintenanceMode $maintenanceMode;
     private readonly CoreInstaller $coreInstaller;
+    private readonly ActivePackageChecker $activePackageChecker;
 
     public function __construct(private readonly string $projectDir)
     {
@@ -41,6 +42,7 @@ final class ProjectInstaller
         $this->wordpressDetector = new WordPressDetector($projectDir);
         $this->maintenanceMode = new MaintenanceMode($this->filesystem);
         $this->coreInstaller = new CoreInstaller($projectDir);
+        $this->activePackageChecker = new ActivePackageChecker($projectDir);
     }
 
     public function install(bool $force, callable $confirmOverwrite, OutputInterface $output): bool
@@ -71,6 +73,7 @@ final class ProjectInstaller
 
         $composerPackages = [];
         $filesPackages = [];
+        $removedPackages = [];
         foreach (PackageType::cases() as $type) {
             $section = $type->manifestSection();
             foreach (array_keys($manifest->{$section}) as $name) {
@@ -97,6 +100,14 @@ final class ProjectInstaller
                 } else {
                     $composerPackages[] = [$type, $name, $entry];
                 }
+            }
+
+            foreach ($this->lockFile->tombstones()[$section] as $name => $entry) {
+                if (array_key_exists($name, $manifest->{$section})) {
+                    continue;
+                }
+
+                $removedPackages[] = [$type, $name, is_array($entry) ? $entry : []];
             }
         }
 
@@ -136,6 +147,18 @@ final class ProjectInstaller
 
         foreach ($filesPackages as [$type, $name, $entry]) {
             if (!$this->checkFilesPackage($type, $name, $entry, $webDir, $output)) {
+                $successful = false;
+            }
+        }
+
+        $activeNames = [];
+        foreach ($removedPackages as [$type, $name, $entry]) {
+            try {
+                if (!$this->planRemovedPackage($type, $name, $entry, $webDir, $force, $confirmOverwrite, $operations, $output, $activeNames)) {
+                    $successful = false;
+                }
+            } catch (\Throwable $exception) {
+                $output->writeln(sprintf('<error>Removed %s %s: %s</error>', $type->value, $name, $exception->getMessage()));
                 $successful = false;
             }
         }
@@ -310,6 +333,80 @@ final class ProjectInstaller
         } else {
             $output->writeln(sprintf('%s %s is managed as local files and matches the lock file.', ucfirst($type->value), $name));
         }
+
+        return true;
+    }
+
+    private function planRemovedPackage(
+        PackageType $type,
+        string $name,
+        array $entry,
+        string $webDir,
+        bool $force,
+        callable $confirmOverwrite,
+        array &$operations,
+        OutputInterface $output,
+        array &$activeNames
+    ): bool {
+        if (!$this->isValidName($name)) {
+            $output->writeln(sprintf('<error>"%s" is not a valid %s directory name.</error>', $name, $type->value));
+
+            return false;
+        }
+
+        $targetDir = $this->targetDir($webDir, $type, $name);
+        if (!file_exists($targetDir) && !is_link($targetDir)) {
+            return true;
+        }
+        if (is_link($targetDir)) {
+            $output->writeln(sprintf('<error>Removed %s %s: %s is a symbolic link; refusing to remove it.</error>', $type->value, $name, $targetDir));
+
+            return false;
+        }
+        if (!is_dir($targetDir)) {
+            $output->writeln(sprintf('<error>Removed %s %s: %s exists but is not a directory.</error>', $type->value, $name, $targetDir));
+
+            return false;
+        }
+
+        $baseline = $entry['hash'] ?? null;
+        if (!is_string($baseline) || $baseline !== $this->fileChecksums->hash($targetDir)) {
+            $output->writeln(sprintf('<comment>%s: removed package files in %s differ from the lock-file hash or cannot be verified.</comment>', $name, $targetDir));
+            if (!$force && !$confirmOverwrite(sprintf('Remove changed files for %s?', $name))) {
+                $output->writeln(sprintf('<comment>Removed %s %s was left unchanged.</comment>', $type->value, $name));
+
+                return false;
+            }
+        }
+
+        $section = $type->manifestSection();
+        if (!array_key_exists($section, $activeNames)) {
+            $activeNames[$section] = $this->activePackageChecker->activeNames($type);
+            if ($activeNames[$section] === null) {
+                $output->writeln(sprintf('<comment>Could not check whether removed %s %s is active; wp-cli or the WordPress database is unavailable.</comment>', $type->value, $name));
+            }
+        }
+        $active = $activeNames[$section];
+        if ($active !== null && in_array($name, $active, true)) {
+            if ($type === PackageType::Theme && !$force) {
+                $output->writeln(sprintf('<error>Removed theme %s is active or is the active theme parent. Switch themes first, or use --force.</error>', $name));
+
+                return false;
+            }
+            if ($type === PackageType::Plugin && !$force && !$confirmOverwrite(sprintf('Remove active plugin %s?', $name))) {
+                $output->writeln(sprintf('<comment>Removed plugin %s is active and was left unchanged.</comment>', $name));
+
+                return false;
+            }
+            if ($type === PackageType::Plugin) {
+                $output->writeln(sprintf('<comment>Removed plugin %s is active; removing its files does not deactivate it.</comment>', $name));
+            }
+        }
+
+        $operations[] = [
+            sprintf('Removed %s %s.', $type->value, $name),
+            fn () => $this->filesystem->remove($targetDir),
+        ];
 
         return true;
     }

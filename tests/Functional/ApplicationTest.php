@@ -103,7 +103,7 @@ final class ApplicationTest extends TestCase
         $status = $tester->run(['command' => 'list'], ['decorated' => false]);
 
         self::assertSame(Command::SUCCESS, $status);
-        self::assertStringContainsString('Remove wpm-managed plugins or themes (not yet implemented).', $tester->getDisplay());
+        self::assertStringContainsString('Remove wpm-managed plugins or themes.', $tester->getDisplay());
     }
 
     public function testVersionOptionShowsApplicationVersion(): void
@@ -116,14 +116,14 @@ final class ApplicationTest extends TestCase
         self::assertStringContainsString(Application::VERSION, $tester->getDisplay());
     }
 
-    public function testUninstallCommandReturnsFailureAndExplainsWhy(): void
+    public function testUninstallCommandRequiresAProjectManifest(): void
     {
         $tester = $this->createApplicationTester();
 
         $status = $tester->run(['command' => 'uninstall', 'type' => 'plugin', 'names' => ['akismet']], ['decorated' => false]);
 
         self::assertSame(Command::FAILURE, $status);
-        self::assertStringContainsString('not yet implemented', $tester->getDisplay());
+        self::assertStringContainsString('wpackage.json does not exist', $tester->getDisplay());
     }
 
     private function createApplicationTester(): ApplicationTester

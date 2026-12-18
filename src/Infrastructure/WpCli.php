@@ -7,6 +7,7 @@ namespace Wpm\Infrastructure;
 use Symfony\Component\Console\Output\ConsoleOutputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Output\StreamOutput;
+use Symfony\Component\Process\Process;
 
 final class WpCli
 {
@@ -35,6 +36,25 @@ final class WpCli
         }
 
         return $this->runCapturingOutput($command, $output);
+    }
+
+    /** @return array{int, string}|null */
+    public function capture(array $arguments): ?array
+    {
+        $binary = (new Composer($this->projectDir))->vendorDir() . DIRECTORY_SEPARATOR . 'bin' . DIRECTORY_SEPARATOR . 'wp';
+        if (!is_file($binary) || !is_executable($binary)) {
+            return null;
+        }
+
+        if (!$this->hasPathArgument($arguments)) {
+            array_unshift($arguments, '--path=web');
+        }
+
+        $process = new Process(array_merge([$binary], array_values($arguments)), $this->projectDir);
+        $process->setTimeout(null);
+        $process->run();
+
+        return [$process->getExitCode() ?? 1, $process->getOutput()];
     }
 
     private function hasPathArgument(array $arguments): bool

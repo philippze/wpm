@@ -101,6 +101,17 @@ Before overwriting a package, wpm checks its files against the recorded hash. If
 
 A core update may require a WordPress database update afterwards, for example with `wpm wp core update-db`.
 
+### Uninstall a plugin or theme
+
+```sh
+wpm uninstall plugin akismet
+wpm uninstall theme my-theme
+```
+
+`wpm uninstall` removes the package from `wpackage.json` and `wpackage-lock.json`, removes Composer requirements when the package is Composer-managed, and deletes its directory under `web/`. Changed files require confirmation; use `--force` to skip that prompt. wpm checks active status through wp-cli when available: an active plugin requires confirmation, and an active theme or its parent cannot be removed without `--force`. This check only reads WordPress state; wpm does not deactivate packages or change the database. If wp-cli or the database is unavailable, the check is skipped with a warning.
+
+The lock file records a removal tombstone. Commit it with the other project files; a bare `wpm install` on another machine will remove the corresponding `web/` directory, after checking its hash and active status. Changed files require confirmation there too, or can be removed with `--force`. ZIP/local-file packages are part of Git, so commit their deletion as well.
+
 On another machine – a colleague's laptop or the production server – restore exactly the recorded state with:
 
 ```sh
@@ -153,7 +164,6 @@ Composer-based WordPress setups are powerful, but they usually force you to rest
 
 wpm is young and under active development. Things to be aware of:
 
-- `wpm uninstall` is not implemented yet. To remove a package, delete it from `wpackage.json`, `composer.json`, and `web/` manually.
 - wpm does not handle the database. Activating plugins, running database migrations, and syncing content are up to you – for example with `wpm wp`.
 - To install a plugin or theme for the first time, it must be available in the WP Packages repository, as a ZIP archive, or already exist under `web/wp-content/plugins/` or `web/wp-content/themes/`. Once it is managed by wpm, it can also be updated in other ways, for example via the production server.
 

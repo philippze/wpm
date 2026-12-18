@@ -42,7 +42,7 @@ final class HelpCommand extends SymfonyHelpCommand
                   install core [<constraint>]              Install or adopt WordPress core.
                   install plugin|theme <name>[@<constraint>] [<name>...]
                                                             Install Composer packages or local ZIP archives.
-                  uninstall plugin|theme <name> [<name>...] Remove packages (not yet implemented).
+                  uninstall plugin|theme <name> [<name>...] Remove managed packages and record removals in the lock file.
                   update [core|plugin|theme [<name>...]]    Update managed packages within manifest constraints.
                   update plugin|theme [<name>] <file.zip>   Install or replace a package from a ZIP archive.
                   wp <wp-cli arguments...>                  Run wp-cli from the project directory using web/ by default.
@@ -61,6 +61,7 @@ final class HelpCommand extends SymfonyHelpCommand
                   WPM_SSH            Optional path to the SSH executable (defaults to ssh).
 
                 When production.ssh is configured, wpm update retrieves ZIP-managed plugin and theme updates from the production server.
+                A bare `wpm install` applies removals recorded by `wpm uninstall` on other machines.
 
                 <comment>Examples:</comment>
                   wpm init

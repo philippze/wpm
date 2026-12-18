@@ -54,6 +54,14 @@ final class LockFile
         $lock['themes'] ??= [];
         $lock['plugins'] = $lock['plugins'] === [] ? (object) [] : $lock['plugins'];
         $lock['themes'] = $lock['themes'] === [] ? (object) [] : $lock['themes'];
+        if (isset($lock['removed']) && is_array($lock['removed'])) {
+            foreach (['plugins', 'themes'] as $section) {
+                $lock['removed'][$section] ??= [];
+                $lock['removed'][$section] = $lock['removed'][$section] === []
+                    ? (object) []
+                    : $lock['removed'][$section];
+            }
+        }
 
         $contents = json_encode($lock, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
         if (file_put_contents($this->getPath(), $contents, LOCK_EX) !== strlen($contents)) {
@@ -76,8 +84,35 @@ final class LockFile
 
         $lock = $this->read();
         $lock[$section][$name] = $entry;
+        unset($lock['removed'][$section][$name]);
         ksort($lock[$section]);
         $this->write($lock);
+    }
+
+    public function removePackage(string $section, string $name, array $tombstone): void
+    {
+        if (!in_array($section, ['plugins', 'themes'], true)) {
+            throw new \InvalidArgumentException(sprintf('Unsupported lock section "%s".', $section));
+        }
+
+        $lock = $this->read();
+        unset($lock[$section][$name]);
+        $lock['removed'] ??= ['plugins' => [], 'themes' => []];
+        $lock['removed'][$section][$name] = $tombstone;
+        ksort($lock[$section]);
+        ksort($lock['removed'][$section]);
+        $this->write($lock);
+    }
+
+    public function tombstones(): array
+    {
+        $lock = $this->read();
+        $removed = $lock['removed'] ?? [];
+
+        return [
+            'plugins' => is_array($removed['plugins'] ?? null) ? $removed['plugins'] : [],
+            'themes' => is_array($removed['themes'] ?? null) ? $removed['themes'] : [],
+        ];
     }
 
     public static function isFilesSource(mixed $entry): bool

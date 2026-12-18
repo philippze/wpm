@@ -30,7 +30,7 @@ final class Application extends BaseApplication
         $this->addCommand(new InitCommand($projectDir));
         $this->addCommand(new ImportCommand($projectDir));
         $this->addCommand(new InstallCommand($projectDir));
-        $this->addCommand(new UninstallCommand());
+        $this->addCommand(new UninstallCommand($projectDir));
         $this->addCommand(new UpdateCommand($projectDir));
         $this->wpCommand = new WpCommand($projectDir);
         $this->addCommand($this->wpCommand);

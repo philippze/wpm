@@ -86,6 +86,58 @@ if ($command === 'require') {
         fwrite(STDERR, "Missing update package.\n");
         exit(2);
     }
+} elseif ($command === 'remove') {
+    $packageName = null;
+    foreach (array_slice($arguments, 1) as $argument) {
+        if (!str_starts_with($argument, '-')) {
+            $packageName = $argument;
+            break;
+        }
+    }
+    if ($packageName === null || substr_count($packageName, '/') !== 1) {
+        fwrite(STDERR, "Missing or invalid package name.\n");
+        exit(2);
+    }
+
+    unset($composerJson['require'][$packageName]);
+    file_put_contents(
+        $composerJsonPath,
+        json_encode($composerJson, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n"
+    );
+
+    $lockPath = $projectDir . '/composer.lock';
+    $lock = is_file($lockPath)
+        ? json_decode((string) file_get_contents($lockPath), true, 512, JSON_THROW_ON_ERROR)
+        : ['packages' => [], 'packages-dev' => []];
+    foreach (['packages', 'packages-dev'] as $section) {
+        $lock[$section] = array_values(array_filter(
+            $lock[$section] ?? [],
+            static fn (array $lockedPackage): bool => ($lockedPackage['name'] ?? null) !== $packageName
+        ));
+    }
+    file_put_contents(
+        $lockPath,
+        json_encode($lock, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n"
+    );
+
+    [$namespace, $slug] = explode('/', $packageName, 2);
+    if (in_array($namespace, ['wp-plugin', 'wp-theme'], true) && preg_match('/^[a-z0-9][a-z0-9._-]*$/', $slug) === 1) {
+        $vendorDir = $composerJson['config']['vendor-dir'] ?? 'vendor';
+        $packageDir = str_starts_with($vendorDir, '/') ? $vendorDir : $projectDir . '/' . $vendorDir;
+        $packageDir = rtrim($packageDir, '/') . '/' . $namespace . '/' . $slug;
+        if (is_dir($packageDir)) {
+            $iterator = new RecursiveIteratorIterator(
+                new RecursiveDirectoryIterator($packageDir, FilesystemIterator::SKIP_DOTS),
+                RecursiveIteratorIterator::CHILD_FIRST
+            );
+            foreach ($iterator as $item) {
+                $item->isDir() ? rmdir($item->getPathname()) : unlink($item->getPathname());
+            }
+            rmdir($packageDir);
+        }
+    }
+
+    exit(0);
 } elseif ($command !== 'install') {
     fwrite(STDERR, "Unsupported fake Composer command.\n");
     exit(2);
