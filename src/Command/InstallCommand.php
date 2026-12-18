@@ -14,6 +14,7 @@ use Symfony\Component\Console\Question\ConfirmationQuestion;
 use Wpm\Package\PackageType;
 use Wpm\Service\CoreInstaller;
 use Wpm\Service\PackageInstaller;
+use Wpm\Service\PackageImporter;
 use Wpm\Service\ProjectInstaller;
 use Wpm\Service\ZipPackageInstaller;
 
@@ -40,9 +41,12 @@ final class InstallCommand extends Command
                   wpm install core [<constraint>]
                   wpm install plugin <name>[@<constraint>] [<name>...]
                   wpm install theme <name>[@<constraint>] [<name>...]
+                  wpm install plugin|theme <directory> [<directory>...]
+                  wpm install <directory> [<directory>...]
                   wpm install <file>.zip [<file>.zip...]
 
-                Plugin and theme packages may also be installed from a local ZIP archive. ZIP-installed files are not ignored by Git and should be committed.
+                Plugin and theme packages may also be installed from a local ZIP archive or adopted from an existing directory under web/wp-content/plugins or web/wp-content/themes. Directory paths can be used without a package type; wpm infers the type from the parent directory. Existing files are registered without being copied or changed.
+                ZIP-installed files are not ignored by Git and should be committed.
                 If no constraint is supplied for a plugin or theme, * is used. Constraints are recorded in wpackage.json; resolved versions are recorded in wpackage-lock.json.
                 Existing managed files are checked for local changes before they are overwritten. Use --force to skip the confirmation.
                 A bare `wpm install` restores the state recorded in composer.lock and wpackage-lock.json, e.g. after `git clone` or `git pull` on a server.
@@ -56,6 +60,8 @@ final class InstallCommand extends Command
                   wpm install plugin akismet
                   wpm install plugin akismet@^5.3
                   wpm install plugin ./downloads/premium-plugin.zip
+                  wpm install plugin ./web/wp-content/plugins/custom-plugin
+                  wpm install ./web/wp-content/themes/custom-theme
                   wpm install ./downloads/premium-plugin.zip
                   wpm install theme twentytwentyfive
                 HELP
@@ -78,6 +84,20 @@ final class InstallCommand extends Command
                 $output,
                 new ConfirmationQuestion($question . ' [y/N] ', false)
             );
+        };
+        $installDirectories = function (array $paths, ?PackageType $requestedType) use ($input, $confirm, $output): bool {
+            $successful = true;
+            foreach ($paths as $path) {
+                try {
+                    $installed = $this->importDirectory($path, $requestedType, $input->getOption('force'), $confirm, $output);
+                } catch (\Throwable $exception) {
+                    $output->writeln(sprintf('<error>%s</error>', $exception->getMessage()));
+                    $installed = false;
+                }
+                $successful = $installed && $successful;
+            }
+
+            return $successful;
         };
 
         if ($type !== null && str_ends_with(strtolower($type), '.zip')) {
@@ -107,19 +127,57 @@ final class InstallCommand extends Command
             return $successful ? Command::SUCCESS : Command::FAILURE;
         }
 
+        if ($type !== null && $this->looksLikePath($type) && $this->isExistingDirectoryPath($type)) {
+            $directories = [];
+            $archives = [];
+            foreach ([$type, ...$input->getArgument('names')] as $source) {
+                if (str_ends_with(strtolower($source), '.zip')) {
+                    $archives[] = $source;
+                } elseif ($this->looksLikePath($source) && $this->isExistingDirectoryPath($source)) {
+                    $directories[] = $source;
+                } else {
+                    $output->writeln('<error>Without a package type, only ZIP archives and directory paths can be installed.</error>');
+
+                    return Command::FAILURE;
+                }
+            }
+
+            $successful = $installDirectories($directories, null);
+            if ($archives !== []) {
+                try {
+                    $successful = (new ZipPackageInstaller($this->projectDir))->installDetectingType(
+                        $archives,
+                        null,
+                        $input->getOption('force'),
+                        $confirm,
+                        $output
+                    ) && $successful;
+                } catch (\Throwable $exception) {
+                    $output->writeln(sprintf('<error>%s</error>', $exception->getMessage()));
+
+                    return Command::FAILURE;
+                }
+            }
+
+            return $successful ? Command::SUCCESS : Command::FAILURE;
+        }
+
         if ($type === 'plugin' || $type === 'theme') {
             $composerSpecifications = [];
             $archives = [];
+            $directories = [];
             foreach ($input->getArgument('names') as $specification) {
                 if (str_ends_with(strtolower($specification), '.zip')) {
                     $archives[] = $specification;
+                } elseif ($this->looksLikePath($specification) && $this->isExistingDirectoryPath($specification)) {
+                    $directories[] = $specification;
                 } else {
                     $composerSpecifications[] = $specification;
                 }
             }
 
             $successful = true;
-            if ($composerSpecifications !== [] || $archives === []) {
+            if ($composerSpecifications !== [] || ($archives === [] && $directories === [])) {
                 try {
                     $successful = (new PackageInstaller($this->projectDir))->install(
                         PackageType::from($type),
@@ -133,6 +191,10 @@ final class InstallCommand extends Command
 
                     return Command::FAILURE;
                 }
+            }
+
+            if ($directories !== []) {
+                $successful = $installDirectories($directories, PackageType::from($type)) && $successful;
             }
 
             if ($archives !== []) {
@@ -196,5 +258,74 @@ final class InstallCommand extends Command
         }
 
         return Command::SUCCESS;
+    }
+
+    private function looksLikePath(string $path): bool
+    {
+        return str_contains($path, '/') || str_starts_with($path, '.');
+    }
+
+    private function isExistingDirectoryPath(string $path): bool
+    {
+        $projectDir = realpath($this->projectDir) ?: $this->projectDir;
+        $absolutePath = str_starts_with($path, DIRECTORY_SEPARATOR)
+            ? $path
+            : rtrim($projectDir, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . $path;
+
+        return is_dir($absolutePath);
+    }
+
+    private function importDirectory(
+        string $path,
+        ?PackageType $requestedType,
+        bool $force,
+        callable $confirm,
+        OutputInterface $output
+    ): bool {
+        $projectDir = realpath($this->projectDir) ?: $this->projectDir;
+        $sourcePath = str_starts_with($path, DIRECTORY_SEPARATOR)
+            ? $path
+            : rtrim($projectDir, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . $path;
+        $realPath = realpath($sourcePath);
+        if ($realPath === false || !is_dir($realPath)) {
+            throw new \RuntimeException(sprintf('Directory path %s does not exist.', $path));
+        }
+        if (is_link($sourcePath)) {
+            throw new \RuntimeException(sprintf('%s is a symbolic link; refusing to import it.', $sourcePath));
+        }
+
+        $actualType = null;
+        foreach ([PackageType::Plugin, PackageType::Theme] as $packageType) {
+            $contentDirectory = realpath(
+                rtrim($projectDir, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'web'
+                . DIRECTORY_SEPARATOR . 'wp-content' . DIRECTORY_SEPARATOR . $packageType->contentDirectory()
+            );
+            if ($contentDirectory !== false && dirname($realPath) === $contentDirectory) {
+                $actualType = $packageType;
+                break;
+            }
+        }
+
+        if ($actualType === null) {
+            throw new \RuntimeException(sprintf(
+                '%s must be directly inside web/wp-content/plugins or web/wp-content/themes.',
+                $path
+            ));
+        }
+        if ($requestedType !== null && $requestedType !== $actualType) {
+            throw new \RuntimeException(sprintf(
+                'Directory %s does not match the requested package type %s.',
+                $path,
+                $requestedType->value
+            ));
+        }
+
+        return (new PackageImporter($this->projectDir))->import(
+            $actualType,
+            [basename($realPath)],
+            $force,
+            $confirm,
+            $output
+        );
     }
 }

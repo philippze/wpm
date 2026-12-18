@@ -30,6 +30,71 @@ final class PackageImporter
         $this->fileChecksums = new FileChecksums();
     }
 
+    public function discoverUnmanaged(?PackageType $type, OutputInterface $output): array
+    {
+        if (!$this->manifestFile->exists()) {
+            throw new \RuntimeException('wpackage.json does not exist. Run wpm init first.');
+        }
+
+        $lock = $this->lockFile->read();
+        $composerConfiguration = $this->composer->configuration();
+        $types = $type === null ? [PackageType::Plugin, PackageType::Theme] : [$type];
+        $discovered = [];
+
+        foreach ($types as $packageType) {
+            $section = $packageType->manifestSection();
+            $directory = rtrim($this->projectDir, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'web'
+                . DIRECTORY_SEPARATOR . 'wp-content' . DIRECTORY_SEPARATOR . $packageType->contentDirectory();
+            $names = [];
+
+            if (is_dir($directory) && is_readable($directory)) {
+                foreach (new \FilesystemIterator($directory, \FilesystemIterator::SKIP_DOTS) as $entry) {
+                    if ($entry->isLink() || !$entry->isDir()) {
+                        continue;
+                    }
+
+                    $name = $entry->getFilename();
+                    if (preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]*$/', $name) !== 1 || str_contains($name, '..')) {
+                        $output->writeln(sprintf('<comment>Skipping %s directory "%s": invalid package name.</comment>', $packageType->value, $name));
+                        continue;
+                    }
+
+                    if (is_array($lock[$section] ?? null) && array_key_exists($name, $lock[$section])) {
+                        continue;
+                    }
+
+                    $composerPackage = $packageType->composerNamespace() . '/' . $name;
+                    $requiredByComposer = false;
+                    foreach (['require', 'require-dev'] as $requireSection) {
+                        if (array_key_exists($composerPackage, $composerConfiguration[$requireSection] ?? [])) {
+                            $requiredByComposer = true;
+                            break;
+                        }
+                    }
+                    if ($requiredByComposer) {
+                        continue;
+                    }
+
+                    if ($this->versionReader->read($packageType, $entry->getPathname()) === null) {
+                        $output->writeln(sprintf(
+                            '<comment>Skipping %s %s: could not read a valid name and version.</comment>',
+                            $packageType->value,
+                            $name
+                        ));
+                        continue;
+                    }
+
+                    $names[] = $name;
+                }
+            }
+
+            sort($names);
+            $discovered[$packageType->value] = $names;
+        }
+
+        return $discovered;
+    }
+
     public function import(
         PackageType $type,
         array $names,

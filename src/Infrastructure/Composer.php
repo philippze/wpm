@@ -201,9 +201,9 @@ final class Composer
         }
     }
 
-    private function composerUnavailable(?\Throwable $previous = null): \RuntimeException
+    private function composerUnavailable(?\Throwable $previous = null): ComposerUnavailableException
     {
-        return new \RuntimeException(
+        return new ComposerUnavailableException(
             "Composer executable could not be found or is not executable.\n"
             . "wpm looks for `composer` in your PATH, then WPM_COMPOSER, then production.composer in wpackage.json.\n"
             . "Add Composer to your PATH or set WPM_COMPOSER to its full path. For example:\n"

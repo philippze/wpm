@@ -9,6 +9,7 @@ use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Filesystem\Filesystem;
 use Wpm\Environment\PackageVersionReader;
 use Wpm\Infrastructure\Composer;
+use Wpm\Infrastructure\ComposerUnavailableException;
 use Wpm\Infrastructure\FileChecksums;
 use Wpm\Lock\LockFile;
 use Wpm\Manifest\Manifest;
@@ -18,6 +19,10 @@ use Wpm\Package\PackageType;
 final class PackageInstaller
 {
     private const WP_PACKAGES_REPOSITORY = 'https://repo.wp-packages.org';
+
+    public const ADOPTED = 'adopted';
+    public const UNAVAILABLE = 'unavailable';
+    public const FAILED = 'failed';
 
     private readonly ManifestFile $manifestFile;
     private readonly LockFile $lockFile;
@@ -132,6 +137,36 @@ final class PackageInstaller
         }
 
         return $successful;
+    }
+
+    public function adoptExisting(
+        PackageType $type,
+        string $name,
+        bool $force,
+        callable $confirmOverwrite,
+        OutputInterface $output
+    ): string {
+        if (!$this->manifestFile->exists()) {
+            $output->writeln('<error>wpackage.json does not exist. Run wpm init first.</error>');
+
+            return self::FAILED;
+        }
+
+        try {
+            $manifest = $this->manifestFile->read();
+            $this->configureComposer($output);
+            $this->installOne($type, $name, null, $manifest, $force, $confirmOverwrite, $output);
+
+            return self::ADOPTED;
+        } catch (PackageUnavailableException $exception) {
+            $output->writeln(sprintf('<comment>%s is not available through Composer; registering its existing files instead.</comment>', $name));
+
+            return self::UNAVAILABLE;
+        } catch (\Throwable $exception) {
+            $output->writeln(sprintf('<error>%s: %s</error>', $name, $exception->getMessage()));
+
+            return self::FAILED;
+        }
     }
 
     public function update(
@@ -353,7 +388,28 @@ final class PackageInstaller
         $completed = false;
 
         try {
-            $this->installComposerPackage($composerPackage, $constraint, $targetExists && !$managed ? $localVersion : null, $output);
+            try {
+                $this->installComposerPackage($composerPackage, $constraint, $targetExists && !$managed ? $localVersion : null, $output);
+            } catch (ComposerUnavailableException $exception) {
+                throw $exception;
+            } catch (\Throwable $exception) {
+                if ($targetExists && !$managed) {
+                    $message = $exception->getMessage() . sprintf(
+                        "\nIf %s is not available via Composer but exists in web/, manage the existing files with: wpm install %s ./web/wp-content/%s/%s",
+                        $name,
+                        $type->value,
+                        $type->contentDirectory(),
+                        $name
+                    );
+                    if ($exception instanceof PackageUnavailableException) {
+                        throw new PackageUnavailableException($message, 0, $exception);
+                    }
+
+                    throw new \RuntimeException($message, 0, $exception);
+                }
+
+                throw $exception;
+            }
 
             $vendorRoot = rtrim($this->composer->vendorDir(), DIRECTORY_SEPARATOR)
                 . DIRECTORY_SEPARATOR . $type->composerNamespace() . DIRECTORY_SEPARATOR . $name;
@@ -566,6 +622,8 @@ final class PackageInstaller
                 ], $output);
 
                 return;
+            } catch (ComposerUnavailableException $exception) {
+                throw $exception;
             } catch (\Throwable) {
                 try {
                     $this->requirePackage($package, $constraint, $output);
@@ -584,6 +642,10 @@ final class PackageInstaller
                 $this->requirePackage($package, $constraint, $output);
             }
         } catch (\Throwable $exception) {
+            if ($exception instanceof ComposerUnavailableException) {
+                throw $exception;
+            }
+
             throw $this->packageUnavailable($package, $exception);
         }
     }
@@ -598,9 +660,16 @@ final class PackageInstaller
         ], $output);
     }
 
-    private function packageUnavailable(string $package, \Throwable $exception): \RuntimeException
+    private function packageUnavailable(
+        string $package,
+        \Throwable $exception
+    ): PackageUnavailableException|ComposerUnavailableException
     {
-        return new \RuntimeException(sprintf(
+        if ($exception instanceof ComposerUnavailableException) {
+            return $exception;
+        }
+
+        return new PackageUnavailableException(sprintf(
             'Could not install %s from WP Packages. For premium or custom packages, install them by another method and add them to wpm later.',
             $package
         ), 0, $exception);

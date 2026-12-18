@@ -76,11 +76,15 @@ Move the existing WordPress installation into a `web/` directory inside your pro
 wpm init                         # suggests a core constraint based on the installed version
 wpm install core                 # adopts the existing core files
 wpm install plugin akismet       # adopts a plugin that is available via Composer
-wpm import plugin updraftplus    # registers a plugin as local files, without changing it
-wpm import theme my-theme
+wpm install plugin ./web/wp-content/plugins/updraftplus
+wpm install ./web/wp-content/themes/my-theme
+wpm import --dry-run             # lists all unmanaged plugins and themes
+wpm import --force               # adopts listed packages through Composer when available
 ```
 
-When wpm adopts existing packages, it compares them with the package sources first and asks before it overwrites anything that differs. Use `wpm import` for plugins and themes that are not available via Composer, such as premium or custom ones: their current version and file hash are recorded, but no files are copied or changed.
+Use `wpm install plugin|theme <path>` to bring an existing directory under wpm as local files. The directory must be directly inside `web/wp-content/plugins/` or `web/wp-content/themes/`; when the type is omitted, wpm infers it from the parent directory. These files are registered with their current version and hash, but are not copied or changed. The existing `wpm import plugin|theme <name>` form remains available as a shorthand for local registration.
+
+For a complete takeover, `wpm import --dry-run` lists unmanaged plugins and themes without changing anything. Run `wpm import` to review the list and confirm; wpm first tries to adopt each Composer-compatible package through Composer and registers packages unavailable through Composer or with an incompatible name as local files. `--force` skips confirmation of the candidate list, but does not bypass the separate confirmation required before overwriting changed Composer-managed files.
 
 ### Update a website
 
@@ -151,7 +155,7 @@ wpm is young and under active development. Things to be aware of:
 
 - `wpm uninstall` is not implemented yet. To remove a package, delete it from `wpackage.json`, `composer.json`, and `web/` manually.
 - wpm does not handle the database. Activating plugins, running database migrations, and syncing content are up to you – for example with `wpm wp`.
-- To install a plugin or theme for the first time, it must be available in the WP Packages repository or as a ZIP archive (or already exist in `web/`, then use `wpm import`). Once it is managed by wpm, it can also be updated in other ways, for example via the production server.
+- To install a plugin or theme for the first time, it must be available in the WP Packages repository, as a ZIP archive, or already exist under `web/wp-content/plugins/` or `web/wp-content/themes/`. Once it is managed by wpm, it can also be updated in other ways, for example via the production server.
 
 Run `wpm help` for an overview of all commands and `wpm help <command>` for details.
 

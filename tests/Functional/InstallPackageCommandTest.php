@@ -318,6 +318,104 @@ final class InstallPackageCommandTest extends TestCase
         self::assertFileDoesNotExist($this->projectDir . '/composer.json');
     }
 
+    public function testImportsPluginDirectoryByPathWithoutCallingComposer(): void
+    {
+        $this->writeManifest();
+        $directory = $this->projectDir . '/web/wp-content/plugins/local-plugin';
+        mkdir($directory, 0777, true);
+        file_put_contents($directory . '/local-plugin.php', "<?php\n/*\nPlugin Name: Local Plugin\nVersion: 1.2.3\n*/\n");
+
+        $tester = $this->createApplicationTester();
+        $status = $tester->run(
+            ['command' => 'install', 'type' => 'plugin', 'names' => ['./web/wp-content/plugins/local-plugin']],
+            ['decorated' => false]
+        );
+
+        self::assertSame(Command::SUCCESS, $status, $tester->getDisplay());
+        $lock = json_decode((string) file_get_contents($this->projectDir . '/wpackage-lock.json'), true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame('files', $lock['plugins']['local-plugin']['source']);
+        self::assertSame('1.2.3', $lock['plugins']['local-plugin']['version']);
+        self::assertFileDoesNotExist($this->composerLog);
+    }
+
+    public function testInfersThemeTypeFromDirectoryPathWhenTypeIsOmitted(): void
+    {
+        $this->writeManifest();
+        $directory = $this->projectDir . '/web/wp-content/themes/local-theme';
+        mkdir($directory, 0777, true);
+        file_put_contents($directory . '/style.css', "/*\nTheme Name: Local Theme\nVersion: 2.3.4\n*/\n");
+
+        $tester = $this->createApplicationTester();
+        $status = $tester->run(
+            ['command' => 'install', 'type' => './web/wp-content/themes/local-theme'],
+            ['decorated' => false]
+        );
+
+        self::assertSame(Command::SUCCESS, $status, $tester->getDisplay());
+        $lock = json_decode((string) file_get_contents($this->projectDir . '/wpackage-lock.json'), true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame('files', $lock['themes']['local-theme']['source']);
+        self::assertFileDoesNotExist($this->composerLog);
+    }
+
+    public function testRejectsDirectoryPathsOutsideWordPressContentAndMismatchedTypes(): void
+    {
+        $this->writeManifest();
+        $outside = $this->projectDir . '/downloads/local-plugin';
+        mkdir($outside, 0777, true);
+        file_put_contents($outside . '/local-plugin.php', "<?php\n/*\nPlugin Name: Local Plugin\nVersion: 1.0.0\n*/\n");
+        $theme = $this->projectDir . '/web/wp-content/themes/local-theme';
+        mkdir($theme, 0777, true);
+        file_put_contents($theme . '/style.css', "/*\nTheme Name: Local Theme\nVersion: 1.0.0\n*/\n");
+        $plugin = $this->projectDir . '/web/wp-content/plugins/local-plugin';
+        mkdir($plugin, 0777, true);
+        file_put_contents($plugin . '/local-plugin.php', "<?php\n/*\nPlugin Name: Local Plugin\nVersion: 1.0.0\n*/\n");
+        symlink($plugin, $this->projectDir . '/web/wp-content/plugins/linked-plugin');
+
+        $outsideTester = $this->createApplicationTester();
+        $outsideStatus = $outsideTester->run(
+            ['command' => 'install', 'type' => 'plugin', 'names' => ['./downloads/local-plugin']],
+            ['decorated' => false]
+        );
+        $mismatchedTester = $this->createApplicationTester();
+        $mismatchedStatus = $mismatchedTester->run(
+            ['command' => 'install', 'type' => 'plugin', 'names' => ['./web/wp-content/themes/local-theme']],
+            ['decorated' => false]
+        );
+        $symlinkTester = $this->createApplicationTester();
+        $symlinkStatus = $symlinkTester->run(
+            ['command' => 'install', 'type' => 'plugin', 'names' => ['./web/wp-content/plugins/linked-plugin']],
+            ['decorated' => false]
+        );
+
+        self::assertSame(Command::FAILURE, $outsideStatus);
+        self::assertStringContainsString('must be directly inside web/wp-content/plugins or web/wp-content/themes', $outsideTester->getDisplay());
+        self::assertSame(Command::FAILURE, $mismatchedStatus);
+        self::assertStringContainsString('does not match the requested package type', $mismatchedTester->getDisplay());
+        self::assertSame(Command::FAILURE, $symlinkStatus);
+        self::assertStringContainsString('symbolic link', $symlinkTester->getDisplay());
+        self::assertFileDoesNotExist($this->projectDir . '/wpackage-lock.json');
+        self::assertFileDoesNotExist($this->composerLog);
+    }
+
+    public function testComposerFailureForExistingDirectorySuggestsLocalInstallPath(): void
+    {
+        $this->writeManifest();
+        $directory = $this->projectDir . '/web/wp-content/plugins/premium-plugin';
+        mkdir($directory, 0777, true);
+        file_put_contents($directory . '/premium-plugin.php', "<?php\n/*\nPlugin Name: Premium Plugin\nVersion: 1.0.0\n*/\n");
+        $this->setEnvironment('WPM_FAKE_MISSING_PACKAGES', 'wp-plugin/premium-plugin');
+
+        $tester = $this->createApplicationTester();
+        $status = $tester->run(
+            ['command' => 'install', 'type' => 'plugin', 'names' => ['premium-plugin']],
+            ['decorated' => false]
+        );
+
+        self::assertSame(Command::FAILURE, $status);
+        self::assertStringContainsString('wpm install plugin ./web/wp-content/plugins/premium-plugin', $tester->getDisplay());
+        self::assertFileExists($directory . '/premium-plugin.php');
+    }
+
     private function writeManifest(): void
     {
         file_put_contents($this->projectDir . '/wpackage.json', "{\n    \"core\": \"*\",\n    \"plugins\": {},\n    \"themes\": {}\n}\n");
